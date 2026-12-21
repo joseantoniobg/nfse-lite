@@ -8,11 +8,11 @@
   },
   "scripts": {
     "typecheck": "tsc -p packages/core/tsconfig.check.json",
-    "codegen": "node tools/xsd-codegen/index.ts",
+    "codegen": "node tools/xsd-codegen/index.ts && node tools/catalogo-erros/index.ts",
     "test": "pnpm -r test",
     "fixtures": "bash scripts/gen-fixtures.sh",
     "gates": "node scripts/gates.ts",
-    "verificar": "pnpm typecheck && pnpm -s codegen > /dev/null && git diff --exit-code --stat -- packages/core/src/schema/generated && pnpm test && pnpm gates"
+    "verificar": "pnpm typecheck && node tools/xsd-codegen/index.ts > /dev/null && git diff --exit-code --stat -- packages/core/src/schema/generated && node tools/catalogo-erros/index.ts --conferir && pnpm test && pnpm gates"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

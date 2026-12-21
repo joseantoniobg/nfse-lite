@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { carregarCertificado } from '../packages/core/src/cert/index.ts';
 import { gerarDps, gerarPedidoEvento, idDps, type V102 } from '../packages/core/src/dps/index.ts';
 import { criarClienteSefin, ErroSefin } from '../packages/core/src/sefin/index.ts';
+import { explicarErros } from '../packages/core/src/erros/index.ts';
 import type { AlgoritmoAssinatura } from '../packages/core/src/sign/xmldsig.ts';
 
 const raiz = join(import.meta.dirname, '..');
@@ -170,7 +171,7 @@ try {
     console.log({ consultarEventoInexistente: { ms: ms(t), resultado: naoHa } });
   }
 } catch (e) {
-  console.dir(e instanceof ErroSefin ? { erro: e.name, status: e.status, erros: e.erros } : e, { depth: 5 });
+  console.dir(e instanceof ErroSefin ? { erro: e.name, status: e.status, erros: await explicarErros(e) } : e, { depth: 5 });
   process.exitCode = 1;
 } finally {
   sefin.fechar();

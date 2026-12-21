@@ -6,6 +6,34 @@ SDK em TypeScript para a **NFS-e Nacional** (SEFIN Nacional e ADN), com **zero d
 >
 > Marco de 21/12/2026: primeira NFS-e v1.02 autorizada na produção restrita, montada, assinada e enviada sem nenhuma dependência ([detalhes](docs/s0-spike.md)).
 
+## Uso
+
+```ts
+import { carregarCertificado } from 'nfse-lite/cert';
+import { gerarDps } from 'nfse-lite/dps';
+import { criarClienteSefin, ErroSefin } from 'nfse-lite/sefin';
+import { explicarErros } from 'nfse-lite/erros';
+
+const certificado = await carregarCertificado({ arquivo: 'empresa.pfx', senha });
+const sefin = criarClienteSefin({ certificado, ambiente: 'producaoRestrita' });
+try {
+  // Valida contra o leiaute oficial, monta, assina e envia. Não duplica nota se a resposta se perder.
+  const nota = await sefin.emitir(await gerarDps('1.02', infDPS, { certificado }));
+  console.log(nota.chaveAcesso);
+} catch (e) {
+  // Cada rejeição com a regra oficial e o campo envolvido (ex.: infDPS.toma.CNPJ).
+  if (e instanceof ErroSefin) console.table(await explicarErros(e));
+  else throw e;
+}
+```
+
+| Módulo | O que faz | Documentação |
+|---|---|---|
+| `nfse-lite/cert` | Lê o certificado A1 (.pfx), inclusive os legados com RC2 | [s0-spike](docs/s0-spike.md) |
+| `nfse-lite/dps` | Tipos e validação gerados dos XSDs oficiais (1.01 e 1.02), assinatura XMLDSig | [leiaute](docs/leiaute.md) |
+| `nfse-lite/sefin` | Emissão idempotente, consultas, cancelamento e eventos | [sefin](docs/sefin.md) |
+| `nfse-lite/erros` | Catálogo dos 601 códigos de erro, gerado das planilhas oficiais | [erros](docs/erros.md) |
+
 ## Por que mais um SDK?
 
 Os SDKs de NFS-e Nacional para Node ocupam de 4 a 75 MB instalados e dependem de node-forge, xml-crypto e libxml em WASM. O nfse-lite usa só o que já vem no Node (`node:crypto`, `node:https`, `node:zlib`). Cada afirmação de desempenho sai de um benchmark público e reproduzível.
@@ -27,10 +55,11 @@ Requer Node 22+, pnpm e OpenSSL 3 (para gerar os certificados falsos dos testes)
 ```sh
 pnpm install
 pnpm fixtures   # gera certificados de teste em packages/core/test/fixtures/generated
-pnpm test
-pnpm typecheck
-pnpm codegen    # regenera tipos e validador a partir de spec/xsd (veja docs/leiaute.md)
+pnpm verificar  # typecheck, código gerado em dia, testes e gates (zero deps, tamanho, privacidade)
+pnpm codegen    # regenera tipos, validador e catálogo de erros a partir de spec/ (veja spec/README.md)
 ```
+
+Antes de cada PR, a mudança passa pela revisão do Codex (`.claude/skills/revisar`). As regras do projeto estão em [AGENTS.md](AGENTS.md).
 
 Certificados reais nunca entram no repositório. Para testes locais com um A1 de verdade, use `.env.local` (veja `.env.local.example`).
 

@@ -22,6 +22,9 @@ function decode(s: string): string {
   });
 }
 
+// sticky: casa exatamente em lastIndex, sem copiar o resto do documento.
+const TAG = /<([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/y;
+
 export function parseXml(src: string): XmlNode {
   let pos = 0;
   const root: XmlNode = { name: '#document', attrs: {}, children: [], text: '' };
@@ -53,7 +56,8 @@ export function parseXml(src: string): XmlNode {
       if (!node || node.name !== name) throw new Error(`fechamento inesperado </${name}>`);
       pos = end + 1;
     } else {
-      const m = /^<([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/.exec(src.slice(lt, lt + 4096));
+      TAG.lastIndex = lt;
+      const m = TAG.exec(src);
       if (!m) throw new Error(`tag inválida perto de ${src.slice(lt, lt + 60)}`);
       const attrs: Record<string, string> = {};
       for (const a of m[2]!.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attrs[a[1]!] = decode(a[2] ?? a[3] ?? '');

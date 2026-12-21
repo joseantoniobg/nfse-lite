@@ -1,3 +1,5 @@
+import type { CodigoErro } from '../erros/generated/codigos.ts';
+
 /** Mensagem de processamento da SEFIN (erro ou alerta). */
 export interface MensagemSefin {
   /** Ex.: "E0014". Pode faltar em respostas fora do padrão. */
@@ -23,8 +25,8 @@ export class ErroSefin extends Error {
     this.erros = erros;
     this.resposta = resposta;
   }
-  /** Se a SEFIN devolveu este código (ex.: "E0014"). */
-  tem(codigo: string): boolean {
+  /** Se a SEFIN devolveu este código (ex.: "E0014"). Detalhes: `explicarErros(erro)` de `nfse-lite/erros`. */
+  tem(codigo: CodigoErro | (string & {})): boolean {
     return this.erros.some((e) => e.codigo === codigo);
   }
 }

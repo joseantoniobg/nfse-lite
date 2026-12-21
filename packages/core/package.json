@@ -20,6 +20,10 @@
     "./sefin": {
       "types": "./dist/sefin/index.d.ts",
       "default": "./dist/sefin/index.js"
+    },
+    "./erros": {
+      "types": "./dist/erros/index.d.ts",
+      "default": "./dist/erros/index.js"
     }
   },
   "files": [
