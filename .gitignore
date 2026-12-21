@@ -15,3 +15,6 @@ spec/raw/
 !.env.local.example
 # certificados falsos gerados pelos testes (scripts/gen-fixtures.sh)
 packages/core/test/fixtures/generated/
+
+# saída dos scripts de spike (XMLs assinados com dados reais)
+spike-out/

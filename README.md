@@ -3,6 +3,8 @@
 SDK em TypeScript para a **NFS-e Nacional** (SEFIN Nacional e ADN), com **zero dependências em runtime** e pronto para os campos de IBS/CBS da reforma tributária.
 
 > 🚧 Em construção. A meta é a versão 1.0 até 01/03/2027. Veja o [plano](docs/plano.md).
+>
+> Marco de 21/12/2026: primeira NFS-e v1.02 autorizada na produção restrita, montada, assinada e enviada sem nenhuma dependência ([detalhes](docs/s0-spike.md)).
 
 ## Por que mais um SDK?
 
