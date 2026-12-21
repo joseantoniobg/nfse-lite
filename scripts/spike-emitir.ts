@@ -13,8 +13,8 @@ import { request } from 'node:https';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { carregarCertificado } from '../packages/core/src/cert/index.ts';
-import { assinarDocumento, type AlgoritmoAssinatura } from '../packages/core/src/sign/xmldsig.ts';
-import { group, leaf } from '../packages/core/src/xml/writer.ts';
+import { gerarDps, idDps, type V102 } from '../packages/core/src/dps/index.ts';
+import type { AlgoritmoAssinatura } from '../packages/core/src/sign/xmldsig.ts';
 
 const raiz = join(import.meta.dirname, '..');
 const env = Object.fromEntries(
@@ -35,7 +35,6 @@ function obrigatorio(nome: string): string {
 const exportacao = !process.argv.includes('--nacional');
 const algIdx = process.argv.indexOf('--alg');
 const alg = (algIdx >= 0 ? process.argv[algIdx + 1] : 'sha1') as AlgoritmoAssinatura;
-const NS = 'http://www.sped.fazenda.gov.br/nfse';
 const SEFIN = 'https://sefin.producaorestrita.nfse.gov.br/SefinNacional';
 
 const cert = await carregarCertificado({ arquivo: env.NFSE_CERT_ARQUIVO!, senha: env.NFSE_CERT_SENHA ?? '' });
@@ -49,103 +48,75 @@ const numero = String(Math.floor(Date.now() / 1000) % 1_000_000_000);
 const agora = new Date(Date.now() - 30_000); // folga: a SEFIN rejeita dhEmi no futuro
 const dhEmi = new Date(agora.getTime() - 3 * 3600_000).toISOString().slice(0, 19) + '-03:00';
 const dCompet = dhEmi.slice(0, 10);
-const id = `DPS${municipio}2${cnpj.padStart(14, '0')}${serie.padStart(5, '0')}${numero.padStart(15, '0')}`;
+const id = idDps({ municipio, inscricao: cnpj, serie, numero });
 
-const infDPS =
-  `<infDPS Id="${id}">` +
-  leaf('tpAmb', '2') +
-  leaf('dhEmi', dhEmi) +
-  leaf('verAplic', 'nfse-lite-0.0.0') +
-  leaf('serie', serie) +
-  leaf('nDPS', numero) +
-  leaf('dCompet', dCompet) +
-  leaf('tpEmit', '1') +
-  leaf('finNFSe', '0') +
-  leaf('cLocEmi', municipio) +
-  group(
-    'prest',
-    leaf('CNPJ', cnpj),
-    leaf('IM', env.NFSE_PREST_IM),
-    group('regTrib', leaf('opSimpNac', env.NFSE_PREST_OPSIMPNAC ?? '3'), leaf('regApTribSN', '1'), leaf('regEspTrib', '0')),
-  ) +
-  (exportacao
-    ? // Exportação para um cliente fictício nos EUA: NIF não é conferido em cadastro.
-      group(
-        'toma',
-        leaf('NIF', '123456789'),
-        leaf('xNome', 'NFSE-LITE TEST CLIENT INC'),
-        group(
-          'end',
-          group('endExt', leaf('cPais', 'US'), leaf('cEndPost', '10001'), leaf('xCidade', 'New York'), leaf('xEstProvReg', 'NY')),
-          leaf('xLgr', 'Test Street'),
-          leaf('nro', '1'),
-          leaf('xBairro', 'NI'),
-        ),
-      )
-    : // Nacional: o CNPJ do tomador é conferido no cadastro da Receita (E0244) e não pode ser o prestador (E0202).
-      group(
-        'toma',
-        leaf('CNPJ', obrigatorio('NFSE_SPIKE_TOMADOR')),
-        leaf('xNome', obrigatorio('NFSE_SPIKE_TOMADOR_NOME')),
-        group(
-          'end',
-          group('endNac', leaf('cMun', obrigatorio('NFSE_SPIKE_TOMADOR_MUNICIPIO')), leaf('CEP', obrigatorio('NFSE_SPIKE_TOMADOR_CEP'))),
-          leaf('xLgr', obrigatorio('NFSE_SPIKE_TOMADOR_LGR')),
-          leaf('nro', env.NFSE_SPIKE_TOMADOR_NRO ?? 'S/N'),
-          leaf('xCpl', env.NFSE_SPIKE_TOMADOR_CPL),
-          leaf('xBairro', obrigatorio('NFSE_SPIKE_TOMADOR_BAIRRO')),
-        ),
-      )) +
-  leaf('indDest', '0') +
-  group(
-    'serv',
-    group('locPrest', leaf('cLocPrestacao', exportacao ? municipio : (env.NFSE_SPIKE_LOCPREST ?? municipio))),
-    group(
-      'cServ',
-      leaf('cTribNac', exportacao ? '010101' : obrigatorio('NFSE_SPIKE_CTRIBNAC')),
-      leaf('cNBS', exportacao ? '115022000' : obrigatorio('NFSE_SPIKE_NBS')),
-      leaf('xDescServ', 'Teste de integração do nfse-lite (produção restrita).'),
-    ),
-    exportacao
-      ? group(
-          'comExt',
-          leaf('mdPrestacao', '1'), // transfronteiriço
-          leaf('vincPrest', '0'),
-          leaf('tpMoeda', '840'), // USD
-          leaf('mecAFComexP', '01'),
-          leaf('mecAFComexT', '01'),
-          leaf('movTempBens', '1'),
-          leaf('mdic', '0'),
-        )
-      : '',
-  ) +
-  group(
-    'valores',
-    group('vServPrest', leaf('vServ', '5.00')),
-    group(
-      'trib',
-      group('tribMun', leaf('tribISSQN', exportacao ? '3' : '1'), exportacao ? leaf('cPaisResult', 'US') : '', leaf('tpRetISSQN', '1')),
-      group('totTrib', leaf('pTotTribSN', '2.00')),
-    ),
-  ) +
-  (exportacao
+const tomador: V102.TCInfoPessoa = exportacao
+  ? // Exportação para um cliente fictício nos EUA: NIF não é conferido em cadastro.
+    {
+      NIF: '123456789',
+      xNome: 'NFSE-LITE TEST CLIENT INC',
+      end: { endExt: { cPais: 'US', cEndPost: '10001', xCidade: 'New York', xEstProvReg: 'NY' }, xLgr: 'Test Street', nro: '1', xBairro: 'NI' },
+    }
+  : // Nacional: o CNPJ do tomador é conferido no cadastro da Receita (E0244) e não pode ser o prestador (E0202).
+    {
+      CNPJ: obrigatorio('NFSE_SPIKE_TOMADOR'),
+      xNome: obrigatorio('NFSE_SPIKE_TOMADOR_NOME'),
+      end: {
+        endNac: { cMun: obrigatorio('NFSE_SPIKE_TOMADOR_MUNICIPIO'), CEP: obrigatorio('NFSE_SPIKE_TOMADOR_CEP') },
+        xLgr: obrigatorio('NFSE_SPIKE_TOMADOR_LGR'),
+        nro: env.NFSE_SPIKE_TOMADOR_NRO ?? 'S/N',
+        xCpl: env.NFSE_SPIKE_TOMADOR_CPL,
+        xBairro: obrigatorio('NFSE_SPIKE_TOMADOR_BAIRRO'),
+      },
+    };
+
+const infDPS: V102.TCInfDPS = {
+  Id: id,
+  tpAmb: '2',
+  dhEmi,
+  verAplic: 'nfse-lite-0.0.0',
+  serie,
+  nDPS: numero,
+  dCompet,
+  tpEmit: '1',
+  finNFSe: '0',
+  cLocEmi: municipio,
+  prest: { CNPJ: cnpj, IM: env.NFSE_PREST_IM, regTrib: { opSimpNac: (env.NFSE_PREST_OPSIMPNAC ?? '3') as V102.TSOpSimpNac, regApTribSN: '1', regEspTrib: '0' } },
+  toma: tomador,
+  indDest: '0',
+  serv: {
+    locPrest: { cLocPrestacao: exportacao ? municipio : (env.NFSE_SPIKE_LOCPREST ?? municipio) },
+    cServ: {
+      cTribNac: exportacao ? '010101' : obrigatorio('NFSE_SPIKE_CTRIBNAC'),
+      cNBS: exportacao ? '115022000' : obrigatorio('NFSE_SPIKE_NBS'),
+      xDescServ: 'Teste de integração do nfse-lite (produção restrita).',
+    },
+    // transfronteiriço, USD
+    comExt: exportacao
+      ? { mdPrestacao: '1', vincPrest: '0', tpMoeda: '840', mecAFComexP: '01', mecAFComexT: '01', movTempBens: '1', mdic: '0' }
+      : undefined,
+  },
+  valores: {
+    vServPrest: { vServ: '5.00' },
+    trib: {
+      tribMun: { tribISSQN: exportacao ? '3' : '1', cPaisResult: exportacao ? 'US' : undefined, tpRetISSQN: '1' },
+      totTrib: { pTotTribSN: '2.00' },
+    },
+  },
+  IBSCBS: exportacao
     ? // Imunidade na exportação. cIndOp só com --com-indop (a NT 009 o dispensa para CST 410).
-      group(
-        'IBSCBS',
-        process.argv.includes('--com-indop') ? leaf('cIndOp', '100302') : '',
-        group('valores', group('trib', leaf('CST', '410'), leaf('cClassTrib', '410004'))),
-      )
-    : group('IBSCBS', leaf('cIndOp', '100301'), group('valores', group('trib', leaf('CST', '000'), leaf('cClassTrib', '000001'))))) +
-  `</infDPS>`;
+      { cIndOp: process.argv.includes('--com-indop') ? '100302' : undefined, valores: { trib: { CST: '410', cClassTrib: '410004' } } }
+    : { cIndOp: '100301', valores: { trib: { CST: '000', cClassTrib: '000001' } } },
+};
 
 const t0 = performance.now();
-const xml = assinarDocumento({ raiz: 'DPS', namespace: NS, atributos: { versao: '1.02' }, elemento: infDPS }, cert, alg);
+const xml = await gerarDps('1.02', infDPS, { certificado: cert, algoritmo: alg });
 const assinarMs = performance.now() - t0;
 
 const saida = join(raiz, 'spike-out');
 mkdirSync(saida, { recursive: true });
 writeFileSync(join(saida, `${id}.xml`), xml);
-console.log({ id, alg, assinarMs: +assinarMs.toFixed(2), bytes: xml.length, arquivo: `spike-out/${id}.xml` });
+console.log({ id, alg, validarEAssinarMs: +assinarMs.toFixed(2), bytes: xml.length, arquivo: `spike-out/${id}.xml` });
 
 if (!enviar) process.exit(0);
 

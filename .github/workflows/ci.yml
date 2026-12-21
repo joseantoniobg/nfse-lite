@@ -21,6 +21,8 @@ jobs:
       - run: sudo apt-get install -y --no-install-recommends libxml2-utils
       - run: openssl version && xmllint --version 2>&1 | head -1
       - run: pnpm install --frozen-lockfile
+      - name: código gerado em dia com spec/xsd
+        run: pnpm codegen && git diff --exit-code -- packages/core/src/schema/generated
       - run: pnpm typecheck
       - run: pnpm fixtures
       - run: pnpm test

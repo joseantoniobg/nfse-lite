@@ -5,11 +5,22 @@
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
-  "engines": { "node": ">=22" },
-  "exports": {
-    "./cert": { "types": "./dist/cert/index.d.ts", "default": "./dist/cert/index.js" }
+  "engines": {
+    "node": ">=22"
   },
-  "files": ["dist"],
+  "exports": {
+    "./cert": {
+      "types": "./dist/cert/index.d.ts",
+      "default": "./dist/cert/index.js"
+    },
+    "./dps": {
+      "types": "./dist/dps/index.d.ts",
+      "default": "./dist/dps/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc -p .",
     "test": "node --test 'test/**/*.test.ts'"
