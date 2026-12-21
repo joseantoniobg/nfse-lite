@@ -54,6 +54,8 @@ export interface Simulador {
   falhar(rota: string, ...falhas: Falha[]): void;
   /** Adultera a resposta do POST /nfse (testes de defesa do cliente). */
   adulterar?: ((resposta: { chaveAcesso: string; xml: string }) => { chaveAcesso: string; xml: string }) | undefined;
+  /** Adultera o XML de evento devolvido no registro e na consulta de eventos. */
+  adulterarEvento?: ((eventoXml: string) => string) | undefined;
   /** Rejeição de regra: devolve erros para recusar a DPS. */
   regra?: ((dpsXml: string) => { Codigo: string; Descricao: string }[] | undefined) | undefined;
   fechar(): Promise<void>;
@@ -103,6 +105,8 @@ export async function iniciarSimulador(): Promise<Simulador> {
     return partes.length ? JSON.parse(Buffer.concat(partes).toString('utf8')) : {};
   }
 
+  const cancelada = (chave: string) => eventos.has(`${chave}/101101/1`) || eventos.has(`${chave}/105102/1`);
+
   function processarDps(dps: string): { status: number; corpo?: unknown } {
     const idDps = /<infDPS\b[^>]*\bId="(DPS\d{42})"/.exec(dps)?.[1];
     if (!idDps) return { status: 400, corpo: { ...base(), erros: [{ Codigo: 'E1235', Descricao: 'Falha no schema XML' }] } };
@@ -114,12 +118,30 @@ export async function iniciarSimulador(): Promise<Simulador> {
     }
     const recusa = sim.regra?.(dps);
     if (recusa?.length) return { status: 400, corpo: { ...base(), idDPS: idDps, erros: recusa } };
+    // Substituição, como a real: a original precisa existir e não estar cancelada.
+    const subst = /<subst><chSubstda>([0-9A-Z]{50})<\/chSubstda><cMotivo>(\d+)<\/cMotivo>(?:<xMotivo>([^<]*)<\/xMotivo>)?/.exec(dps);
+    if (subst && !notas.has(subst[1]!))
+      return { status: 400, corpo: { ...base(), idDPS: idDps, erros: [{ Codigo: 'E0044', Descricao: 'NFS-e não existe na base de dados do autorizador de NFS-e nacional. Informe uma chave de NFS-e existente.' }] } };
+    if (subst && cancelada(subst[1]!))
+      return { status: 400, corpo: { ...base(), idDPS: idDps, erros: [{ Codigo: 'E0046', Descricao: 'Uma NFS-e cancelada não pode ser substituída. Informe uma chave de NFS-e não cancelada anteriormente.' }] } };
     const chave = chaveFalsa(idDps, ++seq);
     const dpsSemDecl = dps.replace(/^<\?xml[^>]*\?>/, '');
     const xml = `<?xml version="1.0" encoding="utf-8"?><NFSe versao="1.02" xmlns="http://www.sped.fazenda.gov.br/nfse"><infNFSe Id="NFS${chave}"><nNFSe>${seq}</nNFSe>${dpsSemDecl}</infNFSe></NFSe>`;
     notas.set(chave, { idDps, chave, xml });
     porDps.set(idDps, chave);
     distribuir(chave, 'NFSE', xml);
+    if (subst) {
+      // A SEFIN registra sozinha o cancelamento por substituição na original.
+      const [, orig, cMotivo, xMotivo] = subst;
+      const ped =
+        `<pedRegEvento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02"><infPedReg Id="PRE${orig}105102"><tpAmb>2</tpAmb>` +
+        `<verAplic>ApiDps_v0.0.1</verAplic><chNFSe>${orig}</chNFSe><e105102><xDesc>Cancelamento de NFS-e por Substituição</xDesc>` +
+        `<cMotivo>${cMotivo}</cMotivo>${xMotivo ? `<xMotivo>${xMotivo}</xMotivo>` : ''}<chSubstituta>${chave}</chSubstituta></e105102></infPedReg>` +
+        `<Signature><SignatureValue>c2lt</SignatureValue></Signature></pedRegEvento>`;
+      const ev = `<evento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02"><infEvento Id="EVT${orig}105102001">${ped}</infEvento></evento>`;
+      eventos.set(`${orig}/105102/1`, ev);
+      distribuir(orig!, 'EVENTO', ev, 'CANCELAMENTO_POR_SUBSTITUICAO');
+    }
     // Como a real: o campo "idDps" traz o Id da NFS-e.
     const resp = sim.adulterar ? sim.adulterar({ chaveAcesso: chave, xml }) : { chaveAcesso: chave, xml };
     return { status: 201, corpo: { ...base(), idDps: `NFS${chave}`, chaveAcesso: resp.chaveAcesso, nfseXmlGZipB64: compactar(resp.xml), alertas: [] } };
@@ -251,15 +273,17 @@ export async function iniciarSimulador(): Promise<Simulador> {
       const tipo = /<e(\d{6})>/.exec(ped)?.[1];
       const k = `${p[1]}/${tipo}/1`;
       if (!notas.has(p[1]!)) r = { status: 400, corpo: { ...base(), erro: { codigo: 'E0840', descricao: 'NFS-e inexistente' } } };
-      else if (eventos.has(k)) r = { status: 400, corpo: { ...base(), erro: { Codigo: 'E0840', Descricao: 'Evento já registrado' } } };
+      else if (eventos.has(k) || (tipo === '101101' && cancelada(p[1]!)))
+        r = { status: 400, corpo: { ...base(), erro: { Codigo: 'E0840', Descricao: 'Evento já registrado' } } };
       else {
         const xml = `<evento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02"><infEvento Id="EVT${p[1]}${tipo}001">${ped.replace(/^<\?xml[^>]*\?>/, '')}</infEvento></evento>`;
         eventos.set(k, xml);
         distribuir(p[1]!, 'EVENTO', xml, tipo === '101101' ? 'CANCELAMENTO' : `E${tipo}`);
-        r = { status: 201, corpo: { ...base(), eventoXmlGZipB64: compactar(xml) } };
+        r = { status: 201, corpo: { ...base(), eventoXmlGZipB64: compactar(sim.adulterarEvento ? sim.adulterarEvento(xml) : xml) } };
       }
     } else if (req.method === 'GET' && p[0] === 'nfse' && p[2] === 'eventos' && p.length === 5) {
-      const xml = eventos.get(`${p[1]}/${p[3]}/${p[4]}`);
+      const guardado = eventos.get(`${p[1]}/${p[3]}/${p[4]}`);
+      const xml = guardado && sim.adulterarEvento ? sim.adulterarEvento(guardado) : guardado;
       // Como a real (não o Swagger): lista "eventos", gzip em base64 duas vezes, 404 sem corpo de erro.
       r = xml
         ? {

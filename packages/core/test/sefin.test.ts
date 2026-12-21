@@ -39,6 +39,7 @@ beforeEach(() => {
   sim.chamadas.length = 0;
   sim.regra = undefined;
   sim.adulterar = undefined;
+  sim.adulterarEvento = undefined;
 });
 
 test('endereços oficiais por ambiente e versão', () => {
@@ -233,8 +234,111 @@ test('cancelamento: registra e consulta o evento', async () => {
   assert.equal(consulta?.eventoXml, ev.eventoXml);
   assert.equal(consulta?.dataHoraRecebimento, '2026-12-21T18:38:01.34');
   assert.equal(await cliente.consultarEvento(nota.chaveAcesso, 105102), null);
-  await assert.rejects(cliente.registrarEvento(nota.chaveAcesso, pedido), (e: unknown) => e instanceof ErroSefin && e.tem('E0840'));
+  assert.equal(ev.recuperado, false);
+  // Reenvio do mesmo pedido: devolve o registrado, conferido.
+  const de_novo = await cliente.registrarEvento(nota.chaveAcesso, pedido);
+  assert.equal(de_novo.recuperado, true);
+  assert.equal(de_novo.eventoXml, ev.eventoXml);
+  // Outro pedido para a mesma nota: a recusa da SEFIN sobe.
+  const outro = await pedidoCancelamento(nota.chaveAcesso, '2026-12-21T18:05:00-03:00');
+  await assert.rejects(cliente.registrarEvento(nota.chaveAcesso, outro), (e: unknown) => e instanceof ErroSefin && e.tem('E0840'));
+  // Pedido de outra chave: recusado antes de enviar.
+  await assert.rejects(cliente.registrarEvento('0'.repeat(50), pedido), RangeError);
 });
+
+async function pedidoCancelamento(chave: string, dhEvento = '2026-12-21T18:00:00-03:00'): Promise<string> {
+  return gerarPedidoEvento(
+    '1.02',
+    {
+      Id: `PRE${chave}101101`,
+      tpAmb: '2',
+      verAplic: 'nfse-lite-teste',
+      dhEvento,
+      CNPJAutor: '12345678000195',
+      chNFSe: chave,
+      e101101: { xDesc: 'Cancelamento de NFS-e', cMotivo: '1', xMotivo: 'Erro na emissão da nota de teste.' },
+    },
+    { certificado: cert },
+  );
+}
+
+test('registro de evento: resposta perdida é recuperada pela consulta, sem registrar de novo', async () => {
+  const nota = await cliente.emitir(await dps());
+  const pedido = await pedidoCancelamento(nota.chaveAcesso);
+  sim.falhar('POST /nfse', 'reset-depois');
+  const ev = await cliente.registrarEvento(nota.chaveAcesso, pedido);
+  assert.equal(ev.recuperado, true);
+  assert.deepEqual(
+    sim.chamadas.filter((c) => c.includes('/eventos')).map((c) => c.replace(/[0-9A-Z]{50}/, 'CH')),
+    ['POST /nfse/CH/eventos', 'GET /nfse/CH/eventos/101101/1'],
+  );
+});
+
+test('evento devolvido que não é desta chave, tipo ou pedido é recusado', async () => {
+  const [a, b] = [await cliente.emitir(await dps()), await cliente.emitir(await dps())];
+  const pedA = await pedidoCancelamento(a.chaveAcesso);
+  const evB = await cliente.registrarEvento(b.chaveAcesso, await pedidoCancelamento(b.chaveAcesso));
+  // A consulta de A devolve o evento de B.
+  sim.adulterarEvento = () => evB.eventoXml;
+  await assert.rejects(cliente.registrarEvento(a.chaveAcesso, pedA), (e: unknown) => e instanceof ErroSefin && e.tem('divergencia'));
+  sim.adulterarEvento = undefined;
+  const evA = await cliente.registrarEvento(a.chaveAcesso, pedA);
+  sim.adulterarEvento = () => evB.eventoXml;
+  await assert.rejects(cliente.consultarEvento(a.chaveAcesso, 101101), (e: unknown) => e instanceof ErroSefin && e.tem('divergencia'));
+  // Mesmo Id, mas o pedido dentro trocado (outro dhEvento): consulta passa, recuperação não.
+  sim.adulterarEvento = () => evA.eventoXml.replace('2026-12-21T18:00:00-03:00', '2026-12-21T18:00:01-03:00');
+  assert.ok(await cliente.consultarEvento(a.chaveAcesso, 101101));
+  await assert.rejects(cliente.registrarEvento(a.chaveAcesso, pedA), (e: unknown) => e instanceof ErroSefin && e.tem('E0840'));
+  // Evento com o pedido escondido num comentário.
+  sim.adulterarEvento = () => evB.eventoXml.replace('</infEvento>', `<!--${pedA}--></infEvento>`);
+  await assert.rejects(cliente.consultarEvento(b.chaveAcesso, 101101), (e: unknown) => e instanceof ErroSefin && e.tem('divergencia'));
+  sim.adulterarEvento = undefined;
+});
+
+test('substituição: emite a substituta e confere o e105102 que a SEFIN registra na original', async () => {
+  const original = await cliente.emitir(await dps());
+  const xml = await dpsSubstituta(original.chaveAcesso);
+  const nova = await cliente.substituir(xml);
+  assert.equal(nova.substituida, original.chaveAcesso);
+  assert.notEqual(nova.chaveAcesso, original.chaveAcesso);
+  assert.equal(nova.recuperada, false);
+  assert.match(nova.evento!.eventoXml, new RegExp(`<chSubstituta>${nova.chaveAcesso}</chSubstituta>`));
+  // Reenvio: a mesma substituta, recuperada (idempotente).
+  const de_novo = await cliente.substituir(xml);
+  assert.equal(de_novo.recuperada, true);
+  assert.equal(de_novo.chaveAcesso, nova.chaveAcesso);
+  // Substituir de novo a mesma original, com outra DPS: E0046.
+  await assert.rejects(cliente.substituir(await dpsSubstituta(original.chaveAcesso)), (e: unknown) => e instanceof ErroSefin && e.tem('E0046'));
+  // Original inexistente: E0044. DPS sem subst: erro local.
+  await assert.rejects(cliente.substituir(await dpsSubstituta('3'.repeat(50))), (e: unknown) => e instanceof ErroSefin && e.tem('E0044'));
+  await assert.rejects(cliente.substituir(await dps()), RangeError);
+});
+
+test('substituição: falha de rede na conferência do e105102 não esconde a nota emitida', async () => {
+  const original = await cliente.emitir(await dps());
+  sim.falhar('GET /nfse', 'reset-antes'); // a consulta do evento não repete
+  const nova = await cliente.substituir(await dpsSubstituta(original.chaveAcesso));
+  assert.equal(nova.substituida, original.chaveAcesso);
+  assert.equal(nova.evento, null);
+  assert.ok(await cliente.consultarEvento(original.chaveAcesso, 105102));
+});
+
+test('substituição: evento na original que aponta para outra nota é recusado', async () => {
+  const original = await cliente.emitir(await dps());
+  sim.adulterarEvento = (xml) => xml.replace(/<chSubstituta>[0-9A-Z]{50}<\/chSubstituta>/, `<chSubstituta>${original.chaveAcesso}</chSubstituta>`);
+  await assert.rejects(cliente.substituir(await dpsSubstituta(original.chaveAcesso)), (e: unknown) => e instanceof ErroSefin && e.tem('divergencia') && /substituída por outra/.test(e.message));
+  sim.adulterarEvento = undefined;
+});
+
+async function dpsSubstituta(chSubstda: string): Promise<string> {
+  const numero = ++n;
+  const Id = dpsExportacao.Id.slice(0, -15) + String(numero).padStart(15, '0');
+  return gerarDps(
+    '1.02',
+    { ...dpsExportacao, Id, nDPS: String(numero), subst: { chSubstda, cMotivo: '99', xMotivo: 'Substituição de teste do nfse-lite.' } },
+    { certificado: cert },
+  );
+}
 
 test('descompactar aceita gzip em base64, base64 duplo e XML puro', async () => {
   const { compactar, descompactar } = await import('../src/sefin/index.ts');
