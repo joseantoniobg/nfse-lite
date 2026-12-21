@@ -27,6 +27,11 @@ const env = Object.fromEntries(
 Object.assign(env, Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('NFSE_'))));
 
 const enviar = process.argv.includes('--enviar');
+function obrigatorio(nome: string): string {
+  const v = env[nome];
+  if (!v) throw new Error(`defina ${nome} no .env.local (modo --nacional)`);
+  return v;
+}
 const exportacao = !process.argv.includes('--nacional');
 const algIdx = process.argv.indexOf('--alg');
 const alg = (algIdx >= 0 ? process.argv[algIdx + 1] : 'sha1') as AlgoritmoAssinatura;
@@ -80,21 +85,27 @@ const infDPS =
     : // Nacional: o CNPJ do tomador é conferido no cadastro da Receita (E0244) e não pode ser o prestador (E0202).
       group(
         'toma',
-        leaf('CNPJ', env.NFSE_SPIKE_TOMADOR),
-        leaf('xNome', 'TOMADOR DE TESTE DO NFSE-LITE'),
+        leaf('CNPJ', obrigatorio('NFSE_SPIKE_TOMADOR')),
+        leaf('xNome', obrigatorio('NFSE_SPIKE_TOMADOR_NOME')),
         group(
           'end',
-          group('endNac', leaf('cMun', env.NFSE_SPIKE_TOMADOR_MUNICIPIO ?? municipio), leaf('CEP', env.NFSE_SPIKE_TOMADOR_CEP)),
-          leaf('xLgr', 'Rua de Teste'),
-          leaf('nro', '1'),
-          leaf('xBairro', 'Centro'),
+          group('endNac', leaf('cMun', obrigatorio('NFSE_SPIKE_TOMADOR_MUNICIPIO')), leaf('CEP', obrigatorio('NFSE_SPIKE_TOMADOR_CEP'))),
+          leaf('xLgr', obrigatorio('NFSE_SPIKE_TOMADOR_LGR')),
+          leaf('nro', env.NFSE_SPIKE_TOMADOR_NRO ?? 'S/N'),
+          leaf('xCpl', env.NFSE_SPIKE_TOMADOR_CPL),
+          leaf('xBairro', obrigatorio('NFSE_SPIKE_TOMADOR_BAIRRO')),
         ),
       )) +
   leaf('indDest', '0') +
   group(
     'serv',
-    group('locPrest', leaf('cLocPrestacao', municipio)),
-    group('cServ', leaf('cTribNac', '010101'), leaf('cNBS', '115022000'), leaf('xDescServ', 'Teste de integração do nfse-lite (produção restrita).')),
+    group('locPrest', leaf('cLocPrestacao', exportacao ? municipio : (env.NFSE_SPIKE_LOCPREST ?? municipio))),
+    group(
+      'cServ',
+      leaf('cTribNac', exportacao ? '010101' : obrigatorio('NFSE_SPIKE_CTRIBNAC')),
+      leaf('cNBS', exportacao ? '115022000' : obrigatorio('NFSE_SPIKE_NBS')),
+      leaf('xDescServ', 'Teste de integração do nfse-lite (produção restrita).'),
+    ),
     exportacao
       ? group(
           'comExt',
