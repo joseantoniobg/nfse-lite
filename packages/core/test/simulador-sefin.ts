@@ -103,7 +103,7 @@ export async function iniciarSimulador(): Promise<Simulador> {
     return partes.length ? JSON.parse(Buffer.concat(partes).toString('utf8')) : {};
   }
 
-  function processarDps(dps: string): { status: number; corpo: unknown } {
+  function processarDps(dps: string): { status: number; corpo?: unknown } {
     const idDps = /<infDPS\b[^>]*\bId="(DPS\d{42})"/.exec(dps)?.[1];
     if (!idDps) return { status: 400, corpo: { ...base(), erros: [{ Codigo: 'E1235', Descricao: 'Falha no schema XML' }] } };
     if (porDps.has(idDps)) {
@@ -134,7 +134,7 @@ export async function iniciarSimulador(): Promise<Simulador> {
   }
 
   /** ADN Contribuintes. Imita o real: sem cnpjConsulta/cpfConsulta, 400 REJEICAO sem erro listado. */
-  function adnContribuintes(p: string[], q: URLSearchParams): { status: number; corpo: unknown } {
+  function adnContribuintes(p: string[], q: URLSearchParams): { status: number; corpo?: unknown } {
     const cab = { TipoAmbiente: 'HOMOLOGACAO', VersaoAplicativo: 'simulador', DataHoraProcessamento: '2026-12-21T19:20:02.31-03:00', Alertas: [] };
     const rejeicao = (erros: { Codigo: string; Descricao: string }[]) => ({
       status: 400,
@@ -149,6 +149,14 @@ export async function iniciarSimulador(): Promise<Simulador> {
     const daInscricao = (d: Distribuido) => !cnpj || d.ChaveAcesso.slice(9, 23) === cnpj;
 
     if (p[1] === 'NFSe' && p[3] === 'Eventos' && p.length === 4) {
+      if (sim.loteForcado) {
+        const lote = sim.loteForcado;
+        sim.loteForcado = undefined;
+        return { status: 200, corpo: { StatusProcessamento: 'DOCUMENTOS_LOCALIZADOS', LoteDFe: lote, ...cab, Erros: [] } };
+      }
+      // Chave de outro contribuinte (aqui: inscrição que não é a do certificado de teste): 404 E2241, como o real.
+      if (p[2]!.slice(9, 23) !== '12345678000195')
+        return nada('E2241', 'Chave de acesso da NFS-e não referencia o contribuinte solicitante e por isso não pode ser compartilhada.');
       const lista = sim.distribuidos.filter((d) => d.ChaveAcesso === p[2]);
       return lista.length
         ? { status: 200, corpo: { StatusProcessamento: 'DOCUMENTOS_LOCALIZADOS', LoteDFe: lista, ...cab, Erros: [] } }
@@ -174,11 +182,11 @@ export async function iniciarSimulador(): Promise<Simulador> {
         ? { status: 200, corpo: { ...tipoConsulta, StatusProcessamento: 'DOCUMENTOS_LOCALIZADOS', LoteDFe: lote, ...cab, Erros: [] } }
         : nada('E2220', 'Nenhum documento localizado - não existem documentos fiscais para o contribuinte a partir do NSU informado.', tipoConsulta);
     }
-    return { status: 404, corpo: { erro: 'rota inexistente' } };
+    return { status: 404 }; // como o real: rota inexistente, sem corpo
   }
 
   /** ADN Parâmetros Municipais, com um município fictício (3550308) e um serviço. */
-  function adnParametrizacao(p: string[]): { status: number; corpo: unknown } {
+  function adnParametrizacao(p: string[]): { status: number; corpo?: unknown } {
     const servico = '01.01.01.000';
     const malFormada = { mensagem: 'Chamada mal formada. O código do serviço deve ser composto por nove dígitos.' };
     const conhecido = p[1] === '3550308';
@@ -186,12 +194,12 @@ export async function iniciarSimulador(): Promise<Simulador> {
     if (p[2] === 'convenio')
       return conhecido
         ? { status: 200, corpo: { parametrosConvenio: { aderenteAmbienteNacional: 1, aderenteEmissorNacional: 1, aderenteMAN: 0 }, mensagem: 'Parâmetros do convênio recuperados com sucesso.' } }
-        : { status: 404, corpo: { parametrosConvenio: null, mensagem: 'Município não conveniado.' } };
+        : { status: 404, corpo: { parametrosConvenio: null, mensagem: 'Convênio para o  município não encontrado.' } };
     if (p[4] === 'aliquota' || p[3] === 'historicoaliquotas') {
       if (!/^\d{2}\.\d{2}\.\d{2}\.\d{3}$/.test(p[2]!)) return { status: 400, corpo: { aliquotas: null, ...malFormada } };
       return conhecido && p[2] === servico
         ? { status: 200, corpo: { aliquotas: aliq, mensagem: 'Alíquotas recuperadas com sucesso.' } }
-        : { status: 404, corpo: { aliquotas: null, mensagem: 'Alíquota não encontrada.' } };
+        : { status: 404, corpo: { aliquotas: null, mensagem: 'Alíquotas não encontradas.' } };
     }
     if (p[3] === 'servicos')
       return { status: 200, corpo: { codigoMunicipio: Number(p[1]), competencia: p[2], servicos: conhecido ? [{ codigoTributacaoNacional: '010101', codigoTributacaoMunicipal: '000', descricao: 'Análise e desenvolvimento de sistemas.', aliquota: 2.5 }] : [] } };
@@ -201,7 +209,11 @@ export async function iniciarSimulador(): Promise<Simulador> {
       if (!/^\d{2}\.\d{2}\.\d{2}\.\d{3}$/.test(p[2]!)) return { status: 400, corpo: { regimesEspeciais: null, ...malFormada } };
       return { status: 200, corpo: { regimesEspeciais: null, mensagem: 'Não há regimes especiais.' } };
     }
-    return { status: 404, corpo: { erro: 'rota inexistente' } };
+    if (p[4] === 'beneficio') {
+      if (!/^\d{11}$/.test(p[2]!)) return { status: 400, corpo: { beneficio: null, mensagem: 'Chamada mal formada. O número do benefício deve ser composto por 11 dígitos.' } };
+      return { status: 404, corpo: { beneficio: null, mensagem: 'Benefício não encontrado.' } };
+    }
+    return { status: 404 }; // como o real: rota inexistente, sem corpo
   }
 
   async function rotear(req: IncomingMessage, res: ServerResponse, falha: Falha | undefined) {
@@ -267,7 +279,7 @@ export async function iniciarSimulador(): Promise<Simulador> {
           }
         : { status: 404, corpo: base() };
     } else {
-      r = { status: 404, corpo: { erro: 'rota inexistente' } };
+      r = { status: 404 }; // rota inexistente: 404 sem corpo, como o ADN real
     }
 
     if (falha === 'reset-depois') return req.socket.destroy();

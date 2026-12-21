@@ -35,6 +35,10 @@ const convenio = await adn.parametros.convenio('3550308');
 
 Um documento com o XML ilegível faz o lote inteiro falhar, com o NSU na mensagem. O cliente não devolve um lote menor em silêncio, porque pular um documento perderia uma nota ou um cancelamento.
 
+O XML de NFS-e e de evento precisa trazer a chave dos metadados (`<infNFSe Id="NFS{chave}">`, `<infEvento Id="EVT{chave}…">`), e `eventosDaNfse` recusa documento de outra chave. A **assinatura** do XML ainda não é conferida: quem trata o documento como prova deve verificá-la (no plano).
+
+Só "nada localizado" vira lista vazia: E2220/E2230 na distribuição, E2240 nos eventos. O E2241 (chave de outro contribuinte) também é 404, mas vira `ErroSefin`, como o 404 sem corpo de uma rota inexistente.
+
 Falhas de comunicação e respostas 5xx são repetidas (`tentativas`, padrão 3). Rejeições viram `ErroSefin` com `operacao` `'distribuição'`, e `explicarErros` encontra os códigos E22xx do ADN no catálogo.
 
 ## Parâmetros municipais
@@ -49,7 +53,7 @@ Falhas de comunicação e respostas 5xx são repetidas (`tentativas`, padrão 3)
 | `parametros.regimesEspeciais(municipio, servico, competencia)` | `GET /parametrizacao/{municipio}/{servico}/{competencia}/regimes_especiais` |
 | `parametros.beneficio(municipio, numero, competencia)` | `GET /parametrizacao/{municipio}/{numero}/{competencia}/beneficio` |
 
-O município é o código IBGE de 7 dígitos. A competência aceita `Date` ou `AAAA-MM-DD`. 404 (não parametrizado) vira `null` ou lista vazia. As rotas de alteração (POST) são para os municípios e ficam fora do SDK.
+O município é o código IBGE de 7 dígitos e o número do benefício tem 11 dígitos. A competência aceita `Date` ou `AAAA-MM-DD` (de uma `Date`, vale o dia no horário de Brasília). Não parametrizado (404 com `mensagem`) vira `null` ou lista vazia. As rotas de alteração (POST) são para os municípios e ficam fora do SDK.
 
 ## A API real difere do Swagger
 
@@ -60,6 +64,8 @@ Comportamentos observados em 21/12/2026, na produção restrita e na produção 
 | `cnpjConsulta` em `GET /DFe/{nsu}` | Opcional: sem ele, "são retornados os documentos do contribuinte identificado pelo certificado". | **Obrigatório**: sem ele, 400 com `StatusProcessamento: REJEICAO` e `Erros` **vazio**, para qualquer NSU. O cliente manda o CNPJ do certificado (ou o CPF, num e-CPF). `PrimeiroNSU` aceita sem ele. |
 | Código do serviço na parametrização | "Código do serviço" (texto livre) | Só no formato `01.01.01.000` (cTribNac com pontos e o código municipal). Com `010101` ou `010101000`, 400 "O código do serviço deve ser composto por nove dígitos". O cliente aceita os três formatos e converte (`codigoServico`). |
 | Erros da parametrização | `ResultadoConsulta*` | Sem código: só o texto em `mensagem`, que o `ErroSefin` repassa. |
+| Número do benefício | texto | 11 dígitos ("O número do benefício deve ser composto por 11 dígitos"). |
+| 404 | "nenhum documento localizado" | Dois tipos: o da API, com corpo (`StatusProcessamento` ou `mensagem`), e o de rota inexistente, **sem corpo**. O cliente só trata o primeiro como "não encontrado"; o segundo é `ErroSefin`, para uma url errada não parecer fila vazia. |
 | `ArquivoXml` | gzip em base64 | gzip em base64 simples, ao contrário da consulta de evento da SEFIN (base64 duplo). O `descompactar` aceita os dois. |
 | `DataHoraGeracao` | `date-time` | Hora local sem fuso (`2026-12-21T18:27:16.387`). O cliente repassa o texto como veio. |
 

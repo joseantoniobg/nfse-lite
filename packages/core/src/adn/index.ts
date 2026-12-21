@@ -72,9 +72,14 @@ export function codigoServico(codigo: string): string {
   return `${c.slice(0, 2)}.${c.slice(2, 4)}.${c.slice(4, 6)}.${c.slice(6)}`;
 }
 
+// Dia de uma Date no horário de Brasília (o das datas fiscais), não em UTC:
+// às 22h de 21/12 em Brasília já é 22/12 em UTC.
+const DIA_BRASILIA = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' });
+
 function data(d: Date | string): string {
-  const s = typeof d === 'string' ? d : d.toISOString();
-  const m = /^(\d{4}-\d{2}-\d{2})/.exec(s);
+  if (typeof d !== 'string' && Number.isNaN(d.getTime())) throw new RangeError('data inválida');
+  const s = typeof d === 'string' ? d : DIA_BRASILIA.format(d);
+  const m = /^(\d{4}-\d{2}-\d{2})(?:$|T)/.exec(s);
   if (!m) throw new RangeError(`data inválida (use AAAA-MM-DD): ${s}`);
   return m[1]!;
 }
@@ -110,6 +115,7 @@ export interface ParametrosMunicipais {
   servicos(municipio: string | number, competencia: Date | string): Promise<ServicoMunicipal[]>;
   retencoes(municipio: string | number, competencia: Date | string): Promise<Record<string, unknown> | null>;
   regimesEspeciais(municipio: string | number, servico: string, competencia: Date | string): Promise<Record<string, unknown> | null>;
+  /** Benefício municipal pelo número (11 dígitos). */
   beneficio(municipio: string | number, numeroBeneficio: string, competencia: Date | string): Promise<Record<string, unknown> | null>;
 }
 
@@ -129,9 +135,17 @@ export interface ServicoMunicipal {
   aliquota: number;
 }
 
+const CHAVE = /^[0-9]{9}[0-9A-Z]{14}[0-9]{22}[0-9A-Z]{4}[0-9]$/;
+// Id do documento no XML, como no real: <infNFSe Id="NFS{chave}"> e
+// <infEvento Id="EVT{chave}{tipo}{seq}">. Lidos com regex fixa e comparados como texto.
+const ID_NFSE = /<infNFSe\b[^>]*?\bId="NFS([0-9A-Z]{50})"/;
+const ID_EVENTO = /<infEvento\b[^>]*?\bId="EVT([0-9A-Z]{50})[0-9]{6,9}"/;
+
 /**
- * Um documento do lote. XML ilegível é erro (com o NSU), nunca um lote menor
- * em silêncio: pular um documento perderia uma nota ou um cancelamento.
+ * Um documento do lote. XML ilegível ou de outra chave é erro (com o NSU),
+ * nunca um lote menor em silêncio: pular um documento perderia uma nota ou um
+ * cancelamento. NFS-e e evento precisam trazer no XML a chave dos metadados.
+ * A assinatura do XML não é conferida aqui.
  */
 function documento(d: Record<string, unknown>): DocumentoDistribuido {
   const nsu = Number(campo(d, 'NSU'));
@@ -144,7 +158,12 @@ function documento(d: Record<string, unknown>): DocumentoDistribuido {
   } catch (e) {
     throw new Error(`documento NSU ${nsu} do ADN ilegível: ${(e as Error).message}`, { cause: e });
   }
-  const doc: DocumentoDistribuido = { nsu, chaveAcesso: texto(d, 'ChaveAcesso') ?? '', tipo: texto(d, 'TipoDocumento') ?? '', xml };
+  const chaveAcesso = texto(d, 'ChaveAcesso') ?? '';
+  const tipo = texto(d, 'TipoDocumento') ?? '';
+  const id = tipo === 'NFSE' ? ID_NFSE : tipo === 'EVENTO' ? ID_EVENTO : undefined;
+  if (id && (!CHAVE.test(chaveAcesso) || id.exec(xml)?.[1] !== chaveAcesso))
+    throw new Error(`documento NSU ${nsu} do ADN: o XML (${tipo}) não traz a chave de acesso informada nos metadados`);
+  const doc: DocumentoDistribuido = { nsu, chaveAcesso, tipo, xml };
   const tipoEvento = texto(d, 'TipoEvento');
   if (tipoEvento) doc.tipoEvento = tipoEvento;
   const geradoEm = texto(d, 'DataHoraGeracao');
@@ -182,8 +201,26 @@ export function criarClienteAdn(op: OpcoesAdn): ClienteAdn {
 
   const errosDe = (r: RespostaHttp): MensagemSefin[] => {
     const m = mensagens(campo(r.json, 'Erros') ?? campo(r.json, 'erro'));
+    if (m.length) return m;
     const msg = texto(r.json, 'mensagem');
-    return m.length ? m : [{ descricao: msg ?? (r.texto.slice(0, 500) || 'resposta vazia, sem erro listado') }];
+    if (msg) return [{ descricao: msg }];
+    const status = texto(r.json, 'StatusProcessamento');
+    if (status === 'REJEICAO')
+      return [{ descricao: 'ADN recusou a consulta (REJEICAO) sem listar o erro; é o que ele faz na distribuição sem cnpjConsulta nem cpfConsulta' }];
+    if (r.status === 404 && !r.texto.trim()) return [{ descricao: 'rota inexistente no ADN (404 sem corpo): confira a url' }];
+    return [{ descricao: `ADN respondeu HTTP ${r.status} sem mensagem de erro` }];
+  };
+
+  /**
+   * "Não encontrado" de verdade: 404 com o corpo da API (StatusProcessamento
+   * ou mensagem) e, se vier código, só os de "nada localizado" daquela rota.
+   * Um 404 de rota inexistente vem sem corpo, e o E2241 (chave de outro
+   * contribuinte) também é 404: os dois são erro, não lista vazia.
+   */
+  const naoEncontrado = (r: RespostaHttp, codigos: readonly string[] = []): boolean => {
+    if (r.status !== 404) return false;
+    if (texto(r.json, 'StatusProcessamento') !== 'NENHUM_DOCUMENTO_LOCALIZADO' && texto(r.json, 'mensagem') === undefined) return false;
+    return mensagens(campo(r.json, 'Erros')).every((m) => m.codigo !== undefined && codigos.includes(m.codigo.toUpperCase()));
   };
 
   function inscricao(f: FiltroInscricao = {}): string {
@@ -209,7 +246,7 @@ export function criarClienteAdn(op: OpcoesAdn): ClienteAdn {
     const tipoConsulta = texto(r.json, 'TipoConsulta');
     const alertas = mensagens(campo(r.json, 'Alertas'));
     const base: Omit<Lote, 'documentos' | 'ultimoNsu' | 'fim'> = { alertas, ...(tipoConsulta ? { tipoConsulta } : {}) };
-    if (r.status === 404 || status === 'NENHUM_DOCUMENTO_LOCALIZADO') return { ...base, documentos: [], ultimoNsu: nsu, fim: true };
+    if (naoEncontrado(r, ['E2220', 'E2230']) || (r.status === 200 && status === 'NENHUM_DOCUMENTO_LOCALIZADO')) return { ...base, documentos: [], ultimoNsu: nsu, fim: true };
     const lista = campo(r.json, 'LoteDFe');
     if (r.status !== 200 || !Array.isArray(lista)) throw new ErroSefin('distribuição', r.status, errosDe(r), r.texto);
     const documentos = lista.filter((d): d is Record<string, unknown> => !!d && typeof d === 'object').map(documento);
@@ -231,25 +268,28 @@ export function criarClienteAdn(op: OpcoesAdn): ClienteAdn {
   async function primeiroNsu(dia: Date | string, opcoes: FiltroInscricao = {}): Promise<number | null> {
     const q = inscricao(opcoes);
     const r = await get(`/contribuintes/DFe/PrimeiroNSU/${data(dia)}${q ? `?${q}` : ''}`);
-    if (r.status === 404) return null;
+    if (naoEncontrado(r)) return null;
     const n = Number(campo(r.json, 'PrimeiroNSU'));
     if (r.status !== 200 || !Number.isSafeInteger(n)) throw new ErroSefin('consulta do primeiro NSU', r.status, errosDe(r), r.texto);
     return n;
   }
 
   async function eventosDaNfse(chaveAcesso: string): Promise<DocumentoDistribuido[]> {
-    if (!/^[0-9]{9}[0-9A-Z]{14}[0-9]{22}[0-9A-Z]{4}[0-9]$/.test(chaveAcesso)) throw new RangeError(`chave de acesso fora do formato: ${chaveAcesso}`);
+    if (!CHAVE.test(chaveAcesso)) throw new RangeError(`chave de acesso fora do formato: ${chaveAcesso}`);
     const r = await get(`/contribuintes/NFSe/${chaveAcesso}/Eventos`);
-    if (r.status === 404) return [];
+    if (naoEncontrado(r, ['E2240'])) return [];
     const lista = campo(r.json, 'LoteDFe');
     if (r.status !== 200 || !Array.isArray(lista)) throw new ErroSefin('consulta de eventos no ADN', r.status, errosDe(r), r.texto);
-    return lista.filter((d): d is Record<string, unknown> => !!d && typeof d === 'object').map(documento);
+    const docs = lista.filter((d): d is Record<string, unknown> => !!d && typeof d === 'object').map(documento);
+    const alheio = docs.find((d) => d.chaveAcesso !== chaveAcesso);
+    if (alheio) throw new Error(`documento NSU ${alheio.nsu} do ADN é de outra chave de acesso, não da consultada`);
+    return docs;
   }
 
-  /** Parametrização: 404 = não parametrizado (null); 400 traz o motivo em "mensagem". */
+  /** Parametrização: 404 com "mensagem" = não parametrizado (null); 400 traz o motivo em "mensagem". */
   async function param(caminho: string, chave: string): Promise<unknown> {
     const r = await get(`/parametrizacao${caminho}`);
-    if (r.status === 404) return null;
+    if (naoEncontrado(r)) return null;
     if (r.status !== 200 || !r.json) throw new ErroSefin('consulta de parâmetros municipais', r.status, errosDe(r), r.texto);
     return campo(r.json, chave) ?? null;
   }
@@ -279,8 +319,9 @@ export function criarClienteAdn(op: OpcoesAdn): ClienteAdn {
     regimesEspeciais: async (m, s, c) =>
       (await param(`/${municipio(m)}/${codigoServico(s)}/${data(c)}/regimes_especiais`, 'regimesEspeciais')) as Record<string, unknown> | null,
     beneficio: async (m, n, c) => {
-      if (!/^[\w.-]{1,30}$/.test(n)) throw new RangeError(`número de benefício inválido: ${n}`);
-      return (await param(`/${municipio(m)}/${encodeURIComponent(n)}/${data(c)}/beneficio`, 'beneficio')) as Record<string, unknown> | null;
+      // Como o real: "O número do benefício deve ser composto por 11 dígitos."
+      if (!/^\d{11}$/.test(n)) throw new RangeError(`número de benefício deve ter 11 dígitos: ${n}`);
+      return (await param(`/${municipio(m)}/${n}/${data(c)}/beneficio`, 'beneficio')) as Record<string, unknown> | null;
     },
   };
 

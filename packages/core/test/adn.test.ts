@@ -126,7 +126,7 @@ test('rejeição do ADN vira ErroSefin com o documento "distribuicao" no catálo
       assert.ok(e instanceof ErroSefin);
       assert.equal(e.status, 400);
       assert.equal(e.operacao, 'distribuição');
-      assert.match(e.erros[0]!.descricao, /REJEICAO|sem erro listado/);
+      assert.match(e.erros[0]!.descricao, /REJEICAO.*sem listar o erro/);
       return true;
     });
   } finally {
@@ -141,6 +141,11 @@ test('primeiro NSU do dia, null sem documentos', async () => {
   assert.equal(await adn.primeiroNsu('2026-12-21'), 1);
   assert.equal(await adn.primeiroNsu(new Date('2025-01-01T12:00:00Z')), null);
   await assert.rejects(adn.primeiroNsu('21/12/2026'), RangeError);
+  await assert.rejects(adn.primeiroNsu(new Date('x')), RangeError);
+  // 23h de 21/12 em Brasília (02h de 22/12 em UTC) ainda é dia 21.
+  sim.chamadas.length = 0;
+  assert.equal(await adn.primeiroNsu(new Date('2026-12-22T02:00:00Z')), 1);
+  assert.deepEqual(sim.chamadas, ['GET /contribuintes/DFe/PrimeiroNSU/2026-12-21']);
 });
 
 test('eventos de uma NFS-e: a nota e o cancelamento; vazio para chave sem documentos', async () => {
@@ -148,6 +153,25 @@ test('eventos de uma NFS-e: a nota e o cancelamento; vazio para chave sem docume
   assert.deepEqual(docs.map((d) => d.tipo + (d.tipoEvento ? `/${d.tipoEvento}` : '')), ['NFSE', 'EVENTO/CANCELAMENTO']);
   assert.deepEqual(await adn.eventosDaNfse(notas[0]!.chaveAcesso.slice(0, 23) + '9'.repeat(13) + notas[0]!.chaveAcesso.slice(36)), []);
   await assert.rejects(adn.eventosDaNfse('../../x'), RangeError);
+});
+
+test('E2241 (chave de outro contribuinte) é erro, não lista vazia', async () => {
+  const alheia = notas[0]!.chaveAcesso.slice(0, 9) + '11222333000181' + notas[0]!.chaveAcesso.slice(23);
+  await assert.rejects(adn.eventosDaNfse(alheia), (e: unknown) => e instanceof ErroSefin && e.status === 404 && e.tem('E2241'));
+});
+
+test('XML que não traz a chave dos metadados é recusado (NFS-e, evento e eventosDaNfse)', async () => {
+  const [nfse, , , evento] = sim.distribuidos;
+  const outra = sim.distribuidos[2]!.ChaveAcesso;
+  sim.loteForcado = [{ ...nfse!, NSU: 7, ChaveAcesso: outra }];
+  await assert.rejects(adn.distribuir(6), /NSU 7.*não traz a chave/);
+  sim.loteForcado = [{ ...evento!, NSU: 8, ChaveAcesso: outra }];
+  await assert.rejects(adn.distribuir(6), /NSU 8.*não traz a chave/);
+  sim.loteForcado = [{ ...nfse!, NSU: 9, ChaveAcesso: 'x' }];
+  await assert.rejects(adn.distribuir(6), /NSU 9/);
+  // Documento coerente, mas de outra chave que não a consultada.
+  sim.loteForcado = [sim.distribuidos[2]!];
+  await assert.rejects(adn.eventosDaNfse(notas[0]!.chaveAcesso), /outra chave/);
 });
 
 test('documento sem ArquivoXml ou com XML corrompido é erro com o NSU, não lote silenciosamente menor', async () => {
@@ -190,6 +214,18 @@ test('parametrização municipal: convênio, alíquota, histórico, serviços, r
   await assert.rejects(p.aliquota('355030', '010101', '2026-12-21'), RangeError);
   await assert.rejects(p.aliquota('3550308', '0101', '2026-12-21'), RangeError);
   await assert.rejects(p.beneficio('3550308', '../x', '2026-12-21'), RangeError);
+  assert.equal(await p.beneficio('3550308', '12345678901', '2026-12-21'), null);
+});
+
+test('404 de rota inexistente (sem corpo) é erro, não "sem documentos"', async () => {
+  // url base errada: o ADN real responde 404 sem corpo.
+  const errado = criarClienteAdn({ certificado: cert, ambiente: 'producaoRestrita', url: `${sim.url}/errado`, ca: caTeste });
+  try {
+    for (const f of [() => errado.distribuir(0), () => errado.primeiroNsu('2026-12-21'), () => errado.eventosDaNfse(notas[0]!.chaveAcesso), () => errado.parametros.convenio(3550308)])
+      await assert.rejects(f(), (e: unknown) => e instanceof ErroSefin && e.status === 404 && /rota inexistente/.test(e.erros[0]!.descricao));
+  } finally {
+    errado.fechar();
+  }
 });
 
 test('codigoServico normaliza para o formato da parametrização', () => {
