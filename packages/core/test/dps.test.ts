@@ -60,7 +60,8 @@ test('gerarDps: recusa DPS fora do leiaute antes de assinar', async () => {
 });
 
 test('gerarPedidoEvento: cancelamento v1.02 válido no XSD', { skip: !temXmllint && 'xmllint ausente' }, async () => {
-  const chave = '355030822123456780001950000000000003261200900G3F93';
+  // Chave fictícia no formato do leiaute (município 3550308, CNPJ de teste).
+  const chave = '355030822123456780001950000000000001261200000SIMU0';
   const xml = await gerarPedidoEvento(
     '1.02',
     {

@@ -207,3 +207,8 @@ O ponto de decisão é o fim da S0. Se o spike falhar em ler o .pfx ou em ter a 
 1. Baixar Anexo I, Anexo II, os XSDs e a NT 009 da página de produção restrita e conferir a seção 5.
 2. Ler o texto oficial do Ato Conjunto nº 7/2026 e fechar a tabela da seção 7.
 3. Rodar o spike da S0.
+
+### Anotado na revisão do Codex (S1, cliente SEFIN)
+
+- **Verificar a assinatura da NFS-e devolvida** (e dos eventos). Hoje o cliente confere a chave e que a DPS embutida é a enviada (infDPS byte a byte e SignatureValue), mas a autenticidade da nota vem só do TLS com a SEFIN. Exige canonicalizar XML de entrada (a SEFIN não devolve em forma canônica) e conhecer o certificado de assinatura da SEFIN.
+- **Limpar o histórico antes de abrir o repositório:** o commit a369232 (na main) tem uma chave de acesso real num teste, já trocada por fictícia no commit seguinte.

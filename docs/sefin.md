@@ -1,0 +1,55 @@
+# Cliente da SEFIN Nacional
+
+> S1, 21/12/2026. `nfse-lite/sefin`: emissão idempotente, consultas e eventos, só com `node:https`.
+
+```ts
+import { carregarCertificado } from 'nfse-lite/cert';
+import { gerarDps } from 'nfse-lite/dps';
+import { criarClienteSefin } from 'nfse-lite/sefin';
+
+const certificado = await carregarCertificado({ arquivo, senha });
+const sefin = criarClienteSefin({ certificado, ambiente: 'producaoRestrita' });
+const nota = await sefin.emitir(await gerarDps('1.02', infDPS, { certificado }));
+// nota.chaveAcesso, nota.nfseXml, nota.recuperada
+```
+
+## Emissão idempotente
+
+O pior erro de um emissor é a resposta da SEFIN se perder (prazo, conexão caída, 502 do balanceador) depois de a nota ter sido gerada. Quem simplesmente repete o envio recebe uma rejeição. Quem desiste fica sem a nota.
+
+O `emitir` trata cada caso:
+
+| Situação | O que o cliente faz |
+|---|---|
+| Falha antes de o pedido sair (DNS, conexão recusada, TLS) | Reenvia, porque é seguro. |
+| Falha depois de o pedido sair, ou HTTP 5xx | Consulta `GET /dps/{id}` antes de reenviar. Se a nota existe, devolve com `recuperada: true`. Se a consulta também falha, tenta de novo, sem reenviar às cegas. |
+| Rejeição E0014 (série e número já usados) | Recupera a nota existente, mas só se ela foi gerada **a partir desta mesma DPS**. A NFS-e traz a DPS assinada dentro, e o cliente compara o digest da assinatura. Se a DPS for outra, lança `ErroSefin` (409), em vez de devolver a nota alheia. |
+| Rejeição de regra | `ErroSefin` com os códigos (`erro.tem('E0187')`), sem repetir. |
+| Tentativas esgotadas | `ErroComunicacao`. O campo `enviado` diz se a DPS pode ter sido processada. |
+
+As conexões são reaproveitadas (keep-alive). O handshake TLS com troca de certificado acontece uma vez, não a cada chamada. Na produção restrita, a emissão levou de 280 a 680 ms e cada consulta de 30 a 50 ms.
+
+## A API real difere do Swagger
+
+Comportamentos observados na produção restrita (versão `SefinNacional_1.8.0`) em 21/12/2026. O cliente trata as duas formas, e o simulador dos testes imita a real.
+
+| Ponto | Swagger | Real |
+|---|---|---|
+| Campo `idDps` no 201 do `POST /nfse` | Id da DPS | Id da **NFS-e** (`NFS…`) |
+| `GET`/`HEAD /dps/{id}` | `id` da DPS | Só os **42 dígitos**, sem o prefixo `DPS`. Com o prefixo: E2400 "O ID da DPS deve conter 42 números". |
+| `GET /nfse/{chave}/eventos/{tipo}/{seq}` | `{ eventoXmlGZipB64 }` | `{ eventos: [{ chaveAcesso, tipoEvento, numeroPedidoRegistroEvento, dataHoraRecebimento, arquivoXml }] }`, com o gzip em **base64 duas vezes** (`SDRzSUFB…` é o base64 de `H4sIAA…`) |
+| 404 da consulta de evento | `ResponseErro` | Sem `erro`: só os dados de processamento |
+| Mensagens de erro | `codigo`, `descricao` | `Codigo`, `Descricao` (com maiúscula), às vezes `erro` no singular |
+| `GET /nfse/{chave}/eventos` | Não documentado | 405 |
+
+## Testes
+
+- `test/sefin.test.ts` roda contra `test/simulador-sefin.ts`, um servidor HTTPS com mTLS (certificado de cliente obrigatório, da AC falsa das fixtures). Ele guarda as notas em memória e injeta falhas:
+  - conexão cortada antes ou depois de processar;
+  - 503 antes ou depois de processar;
+  - resposta lenta.
+- Ciclo real na produção restrita, só local, que roda emissão, reenvio da mesma DPS, `HEAD` e `GET /dps`, consulta da NFS-e, cancelamento e consulta do evento:
+
+  ```bash
+  node scripts/spike-emitir.ts --enviar --ciclo
+  ```

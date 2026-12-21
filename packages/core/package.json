@@ -16,6 +16,10 @@
     "./dps": {
       "types": "./dist/dps/index.d.ts",
       "default": "./dist/dps/index.js"
+    },
+    "./sefin": {
+      "types": "./dist/sefin/index.d.ts",
+      "default": "./dist/sefin/index.js"
     }
   },
   "files": [
