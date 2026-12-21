@@ -193,9 +193,25 @@ const arqCatalogo = join(saida, 'catalogo.ts');
 const aviso = '// Gerado por tools/catalogo-erros a partir de spec/anexos (planilhas oficiais) e do Swagger do ADN. Não edite.\n';
 const tipos = `${aviso}\n/** Códigos de erro da NFS-e Nacional: os ${codigos.length} dos anexos, do Swagger do ADN e os observados na API real. */\nexport type CodigoErro =\n${codigos.map((c) => `  | '${c}'`).join('\n')};\n`;
 
+function moduloCatalogo(comprimido: string): string {
+  return (
+    `${aviso}// JSON comprimido (Brotli, base64) de Record<código, variantes por documento: [mensagem, mensagem na 1.01\n` +
+    `// (0 = igual), regra (0 = igual à mensagem), versões (bit 1 = 1.01, bit 2 = 1.02, bit 3 = API do ADN, 0 = só observado), documento, ...campos][]>.\n` +
+    `// Versão legível: docs/erros.md.\nexport const dados = '${comprimido}';\n`
+  );
+}
+
 if (process.argv.includes('--conferir')) {
-  const atual = existsSync(arqCatalogo) ? /dados = '([^']+)'/.exec(readFileSync(arqCatalogo, 'utf8'))?.[1] : undefined;
-  const okDados = !!atual && isDeepStrictEqual(JSON.parse(brotliDecompressSync(Buffer.from(atual, 'base64')).toString('utf8')), ordenado);
+  const texto = existsSync(arqCatalogo) ? readFileSync(arqCatalogo, 'utf8') : '';
+  const atual = /dados = '([^']+)'/.exec(texto)?.[1];
+  // O módulo inteiro precisa ser o esperado (só os bytes Brotli podem variar), e os dados, o catálogo.
+  const semDados = (t: string) => t.replace(/dados = '[^']*'/, "dados = ''");
+  let okDados = !!atual && semDados(texto) === semDados(moduloCatalogo(''));
+  try {
+    okDados &&= isDeepStrictEqual(JSON.parse(brotliDecompressSync(Buffer.from(atual!, 'base64')).toString('utf8')), ordenado);
+  } catch {
+    okDados = false;
+  }
   const okTipos = readFileSync(join(saida, 'codigos.ts'), 'utf8') === tipos;
   const okDoc = readFileSync(join(raiz, 'docs', 'erros.md'), 'utf8') === documentacao();
   console.log(`catálogo ${okDados ? 'em dia' : 'DESATUALIZADO'}, tipos ${okTipos ? 'em dia' : 'DESATUALIZADOS'}, docs/erros.md ${okDoc ? 'em dia' : 'DESATUALIZADO'}`);
@@ -206,12 +222,7 @@ const comprimido = brotliCompressSync(Buffer.from(json), {
   params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: json.length },
 }).toString('base64');
 mkdirSync(saida, { recursive: true });
-writeFileSync(
-  arqCatalogo,
-  `${aviso}// JSON comprimido (Brotli, base64) de Record<código, variantes por documento: [mensagem, mensagem na 1.01\n` +
-    `// (0 = igual), regra (0 = igual à mensagem), versões (bit 1 = 1.01, bit 2 = 1.02, bit 3 = API do ADN, 0 = só observado), documento, ...campos][]>.\n` +
-    `// Versão legível: docs/erros.md.\nexport const dados = '${comprimido}';\n`,
-);
+writeFileSync(arqCatalogo, moduloCatalogo(comprimido));
 writeFileSync(join(saida, 'codigos.ts'), tipos);
 writeFileSync(join(raiz, 'docs', 'erros.md'), documentacao());
 for (const r of resumo) console.log(r);

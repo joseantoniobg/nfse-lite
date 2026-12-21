@@ -227,11 +227,13 @@ for (const v of VERSIONS) {
   const arq = (ext: string) => join(OUT, `v${id}.${ext}`);
   if (conferir) {
     const atual = existsSync(arq('schema.ts')) ? /lerCompacto\('([^']+)'\)/.exec(readFileSync(arq('schema.ts'), 'utf8'))?.[1] : undefined;
-    let okModulo = false;
+    // O módulo inteiro precisa ser o esperado (só os bytes Brotli podem variar), e os dados, o descritor.
+    const semDados = (t: string) => t.replace(/lerCompacto\('[^']*'\)/, "lerCompacto('')");
+    let okModulo = !!atual && semDados(readFileSync(arq('schema.ts'), 'utf8')) === semDados(emitSchemaModulo(v, def));
     try {
-      okModulo = !!atual && isDeepStrictEqual(JSON.parse(brotliDecompressSync(Buffer.from(atual, 'base64')).toString('utf8')), def);
+      okModulo &&= isDeepStrictEqual(JSON.parse(brotliDecompressSync(Buffer.from(atual!, 'base64')).toString('utf8')), def);
     } catch {
-      // dados corrompidos: conta como desatualizado
+      okModulo = false; // dados corrompidos
     }
     for (const [nome, ok] of [
       ['schema.ts', okModulo],
