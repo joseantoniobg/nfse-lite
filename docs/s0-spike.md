@@ -68,6 +68,19 @@ Conferências independentes antes do envio:
 - xml-crypto, a biblioteca usada pelos concorrentes, confere as duas assinaturas.
 - Teste automatizado: `xmllint --c14n` do documento gerado é idêntico ao próprio documento, ou seja, o writer já emite C14N.
 
+### Emissão nacional, com IBS/CBS tributado
+
+Em seguida, uma nota nacional serviço `010101` (item 17.02 da LC 116), NBS `115022000`, IBS/CBS `cIndOp 100301` / `CST 000` / `cClassTrib 000001`: **autorizada na primeira tentativa** (HTTP 201, 0,5 s).
+
+A NFS-e devolvida mostra as duas incidências na mesma nota:
+
+| Tributo | Onde incide | Por quê |
+|---|---|---|
+| ISS | município do prestador | regra geral do item 17.02 |
+| IBS/CBS | **município do tomador** | `cIndOp 100301`: domicílio principal do adquirente |
+
+E o cálculo feito pela SEFIN sobre R$ 5,00: CBS 11,20% (R$ 0,56), IBS estadual 0,05% e municipal 0,05% (R$ 0,00 após arredondamento). São alíquotas da produção restrita, não as oficiais.
+
 ### O que aprendemos com a SEFIN
 
 | Descoberta | Consequência para o SDK |
@@ -87,5 +100,5 @@ Conferências independentes antes do envio:
 1. ~~Testar o leitor com o certificado real~~ feito: abre, 2,3× mais rápido que o node-forge.
 2. ~~Verificar o mTLS sem a cadeia intermediária~~ funciona.
 3. ~~DPS v1.02 assinada e autorizada na produção restrita~~ feito (exportação, SHA-1 e SHA-256).
-4. Emissão nacional na produção restrita: precisa de um tomador real (E0244).
+4. ~~Emissão nacional na produção restrita~~ feita, com IBS/CBS tributado.
 5. Baseline de memória e cold start dos SDKs concorrentes completos.
