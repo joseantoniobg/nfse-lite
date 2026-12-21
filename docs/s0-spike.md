@@ -1,4 +1,4 @@
-# S0 — Spike: leitura do certificado A1 sem node-forge
+# S0 — Spike: certificado A1 e primeira NFS-e sem node-forge nem xml-crypto
 
 > 21/12/2026. Resultado parcial da semana 0 (seção 10 do [plano](plano.md)).
 
@@ -6,7 +6,7 @@
 
 - `packages/core/src/cert/`: leitor ASN.1 (DER e BER indefinido), PKCS#12 completo sobre `node:crypto`, RC2 em TS carregado sob demanda, extração de CNPJ/CPF do otherName ICP-Brasil.
 - `scripts/gen-fixtures.sh`: CA falsa + e-CNPJ de teste com os campos ICP-Brasil, exportado em 15 variações de `.pfx`.
-- 31 testes passando (`pnpm test`); typecheck estrito limpo.
+- 37 testes passando (`pnpm test`); typecheck estrito limpo.
 
 | Variação | Cifra dos certificados | Cifra da chave | MAC |
 |---|---|---|---|
@@ -51,9 +51,41 @@ Outras observações do certificado real:
 
 Ressalvas: é um micro-benchmark de uma peça só, numa máquina, e não o SDK inteiro. O benchmark oficial (seção 9 do plano) roda os SDKs completos, isolados, no CI.
 
+## Primeira NFS-e autorizada na produção restrita
+
+Em 21/12/2026, uma DPS v1.02 **montada pelo nosso writer, assinada pelo nosso XMLDSig nativo e enviada com o mTLS do `node:https`** foi autorizada pela SEFIN Nacional (produção restrita, `SefinNacional_1.8.0`): HTTP 201, `cStat 100`, NFS-e v1.02.
+
+| Etapa | Tempo |
+|---|---|
+| Assinar a DPS (RSA 2048, ~5 KB) | **0,8 ms** |
+| Ida e volta à SEFIN (produção restrita) | 0,4 a 1,4 s |
+
+Cenário: exportação de serviço (`cTribNac 010101`, NBS `115022000`, `tribISSQN 3`, `cPaisResult US`, grupo `comExt`) por um prestador do Simples Nacional, com IBS/CBS `CST 410` / `cClassTrib 410004` (imunidade). O script está em `scripts/spike-emitir.ts`.
+
+Conferências independentes antes do envio:
+
+- `xmllint --schema DPS_v1.02.xsd` (XSD oficial da produção restrita, 08/12/2026): válido.
+- xml-crypto, a biblioteca usada pelos concorrentes, confere as duas assinaturas.
+- Teste automatizado: `xmllint --c14n` do documento gerado é idêntico ao próprio documento, ou seja, o writer já emite C14N.
+
+### O que aprendemos com a SEFIN
+
+| Descoberta | Consequência para o SDK |
+|---|---|
+| **RSA-SHA1 e RSA-SHA256 aceitas** | SHA-1 como padrão (é o que o Emissor usa); SHA-256 como opção |
+| **mTLS funciona sem a cadeia intermediária** no .pfx | Não precisamos embutir nem baixar a cadeia da ICP-Brasil |
+| `Signature` sem prefixo `ds:` e na raiz, depois do `infDPS` | É o que o assinador gera; prefixo dá E1228 |
+| v1.02: `finNFSe` e `indDest` obrigatórios na `infDPS`; `comExt` sem `vServMoeda` | Leiautes v1.01 e v1.02 precisam de builders separados |
+| E0187: `cIndOp` de operação com adquirente exige tomador | Validar antes de enviar, com mensagem clara |
+| E0239: com IBS/CBS e incidência no município do tomador, endereço nacional obrigatório | Idem |
+| **E0244: o CNPJ do tomador é conferido no cadastro da Receita**, inclusive o município | Testes nacionais exigem um tomador real; o mock precisa simular isso |
+| E0202: prestador não pode ser o tomador | Validação local |
+| Na exportação, a SEFIN devolve só `totCIBS/vTotNF` e a versão da calculadora (`verCalcIBSCBS 1.7.3`) | O SDK não calcula IBS/CBS; só envia os dados de entrada |
+
 ## Falta na S0
 
 1. ~~Testar o leitor com o certificado real~~ feito: abre, 2,3× mais rápido que o node-forge.
-2. Verificar se o mTLS da SEFIN aceita o certificado sem a cadeia intermediária.
-3. Montar uma DPS v1.02 mínima, assinar (XMLDSig enveloped, RSA-SHA256, C14N) e enviar à produção restrita.
-4. Baseline de memória e cold start dos SDKs concorrentes completos.
+2. ~~Verificar o mTLS sem a cadeia intermediária~~ funciona.
+3. ~~DPS v1.02 assinada e autorizada na produção restrita~~ feito (exportação, SHA-1 e SHA-256).
+4. Emissão nacional na produção restrita: precisa de um tomador real (E0244).
+5. Baseline de memória e cold start dos SDKs concorrentes completos.

@@ -103,8 +103,8 @@ Levantado lendo o código de um concorrente instalado e as páginas da documenta
 
 - Hosts: `sefin.nfse.gov.br/SefinNacional`, `sefin.producaorestrita.nfse.gov.br/SefinNacional`, `adn.nfse.gov.br/contribuintes`, `adn.producaorestrita.nfse.gov.br/contribuintes`.
 - Corpo das requisições: JSON com o XML compactado em gzip e codificado em base64 (`dpsXmlGZipB64`, `pedidoRegistroEventoXmlGZipB64`). A resposta traz `nfseXmlGZipB64`.
-- Assinatura: XMLDSig enveloped, RSA-SHA256, digest SHA-256, C14N, `Reference URI="#<infDPS.Id>"` (nos eventos, `#<infPedReg.Id>`).
-- Autenticação: mTLS com o mesmo certificado ICP-Brasil A1.
+- Assinatura: XMLDSig enveloped, C14N, `Reference URI="#<infDPS.Id>"` (nos eventos, `#<infPedReg.Id>`). **Confirmado na produção restrita em 21/12/2026: RSA-SHA1 e RSA-SHA256 são aceitas.**
+- Autenticação: mTLS com o mesmo certificado ICP-Brasil A1. **Confirmado: funciona sem enviar a cadeia intermediária.**
 - A produção roda **dois endpoints em paralelo**: leiaute v1.01 (NT 004 + NT 007) e v1.02 (NT 009). A produção restrita publica Anexo I v1.02 (10/12/2026), Anexo II v1.02 (08/12/2026), XSDs de 08/12/2026, NT 009 v1.02 e o Anexo VII (IndOp IBS/CBS v1.03.00). A própria página avisa que a documentação definitiva ainda depende do CGNFS.
 
 ## 6. O maior risco técnico: ler o .pfx sem node-forge
