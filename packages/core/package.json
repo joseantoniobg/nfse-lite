@@ -1,0 +1,17 @@
+{
+  "name": "nfse-lite",
+  "version": "0.0.0",
+  "description": "SDK da NFS-e Nacional (SEFIN e ADN) sem dependências em runtime.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "engines": { "node": ">=22" },
+  "exports": {
+    "./cert": { "types": "./dist/cert/index.d.ts", "default": "./dist/cert/index.js" }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "node --test 'test/**/*.test.ts'"
+  }
+}
