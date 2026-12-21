@@ -1,12 +1,14 @@
 import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { carregarCertificado, type CertificadoA1 } from '../src/cert/index.ts';
 import { gerarDps, gerarPedidoEvento } from '../src/dps/index.ts';
 import { criarClienteSefin, ENDERECOS, ErroComunicacao, ErroSefin, type ClienteSefin } from '../src/sefin/index.ts';
 import { dpsExportacao } from './exemplos.ts';
-import { caTeste, iniciarSimulador, type Simulador } from './simulador-sefin.ts';
+import { iniciarSimulador, type Simulador } from './simulador-sefin.ts';
 
 const fixtures = join(import.meta.dirname, 'fixtures', 'generated');
 let cert: CertificadoA1;
@@ -29,7 +31,7 @@ before(async () => {
   const { senha } = JSON.parse(readFileSync(join(fixtures, 'manifest.json'), 'utf8'));
   cert = await carregarCertificado({ arquivo: join(fixtures, 'moderno-aes256-sha256.pfx'), senha });
   sim = await iniciarSimulador();
-  cliente = criarClienteSefin({ certificado: cert, ambiente: 'producaoRestrita', url: sim.url, ca: caTeste, timeoutMs: 500, espera: () => 10 });
+  cliente = criarClienteSefin({ certificado: cert, ambiente: 'producaoRestrita', url: sim.url, ca: sim.ca, timeoutMs: 500, espera: () => 10 });
 });
 after(async () => {
   cliente.fechar();
@@ -350,7 +352,7 @@ test('descompactar aceita gzip em base64, base64 duplo e XML puro', async () => 
 });
 
 test('resposta acima do limite é cortada, com e sem Content-Length', async () => {
-  const pequeno = criarClienteSefin({ certificado: cert, ambiente: 'producaoRestrita', url: sim.url, ca: caTeste, limiteResposta: 1024 * 1024 });
+  const pequeno = criarClienteSefin({ certificado: cert, ambiente: 'producaoRestrita', url: sim.url, ca: sim.ca, limiteResposta: 1024 * 1024 });
   for (const falha of ['gigante', 'gigante-sem-tamanho'] as const) {
     sim.falhar('GET /nfse', falha);
     await assert.rejects(pequeno.consultarNfse('0'.repeat(50)), (e: unknown) => e instanceof ErroComunicacao && /limite/.test(e.message), falha);
@@ -376,10 +378,38 @@ test('sem certificado de cliente válido, a conexão é recusada', async () => {
   const { senha } = JSON.parse(readFileSync(join(fixtures, 'manifest.json'), 'utf8'));
   const ecpf = await carregarCertificado({ arquivo: join(fixtures, 'outros', 'ecpf.pfx'), senha });
   // Outro certificado da mesma AC passa no TLS; sem certificado, não.
-  const ok = criarClienteSefin({ certificado: ecpf, ambiente: 'producaoRestrita', url: sim.url, ca: caTeste });
+  const ok = criarClienteSefin({ certificado: ecpf, ambiente: 'producaoRestrita', url: sim.url, ca: sim.ca });
   assert.equal(await ok.consultarNfse('0'.repeat(50)), null);
   ok.fechar();
-  const semCert = criarClienteSefin({ certificado: { key: '', cert: '' }, ambiente: 'producaoRestrita', url: sim.url, ca: caTeste, tentativas: 1 });
+  const semCert = criarClienteSefin({ certificado: { key: '', cert: '' }, ambiente: 'producaoRestrita', url: sim.url, ca: sim.ca, tentativas: 1 });
   await assert.rejects(semCert.consultarNfse('0'.repeat(50)), ErroComunicacao);
   semCert.fechar();
+});
+
+let temXmllint = true;
+try {
+  execFileSync('xmllint', ['--version'], { stdio: 'ignore' });
+} catch {
+  temXmllint = false;
+}
+function validaNoXsd(xsd: string, xml: string): string {
+  const f = join(mkdtempSync(join(tmpdir(), 'nfse-lite-mock-')), 'doc.xml');
+  writeFileSync(f, xml);
+  try {
+    return execFileSync('xmllint', ['--noout', '--schema', join(import.meta.dirname, '..', '..', '..', 'spec', 'xsd', '1.02', xsd), f], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) || 'validates';
+  } catch (err) {
+    return String((err as { stderr?: string }).stderr);
+  }
+}
+
+test('o mock devolve NFS-e e eventos válidos no XSD 1.02', { skip: !temXmllint && 'xmllint ausente' }, async () => {
+  const nota = await cliente.emitir(await dps());
+  assert.match(validaNoXsd('NFSe_v1.02.xsd', nota.nfseXml), /validates/);
+  const cancel = await cliente.registrarEvento(nota.chaveAcesso, await pedidoCancelamento(nota.chaveAcesso));
+  assert.match(validaNoXsd('evento_v1.02.xsd', cancel.eventoXml), /validates/);
+  // O e105102 que a SEFIN gera sozinha na substituição.
+  const original = await cliente.emitir(await dps());
+  const r = await cliente.substituir(await dpsSubstituta(original.chaveAcesso));
+  assert.match(validaNoXsd('NFSe_v1.02.xsd', r.nfseXml), /validates/);
+  assert.match(validaNoXsd('evento_v1.02.xsd', r.evento!.eventoXml), /validates/);
 });

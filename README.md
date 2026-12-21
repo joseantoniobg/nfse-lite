@@ -35,6 +35,7 @@ try {
 | `nfse-lite/sefin` | Emissão idempotente, substituição, consultas, cancelamento e eventos | [sefin](docs/sefin.md) |
 | `nfse-lite/adn` | Distribuição por NSU, eventos de uma NFS-e e parâmetros municipais (alíquotas, convênio, retenções) | [adn](docs/adn.md) |
 | `nfse-lite/erros` | Catálogo dos 616 códigos de erro, gerado das planilhas oficiais e do Swagger do ADN | [erros](docs/erros.md) |
+| `@nfse-lite/mock` | Simulador da SEFIN e do ADN com mTLS, para testes e benchmark, em código, CLI ou Docker | [mock](packages/mock/README.md) |
 
 ## Por que mais um SDK?
 

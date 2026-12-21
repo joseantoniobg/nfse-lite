@@ -4,13 +4,13 @@ SDK em TypeScript para a NFS-e Nacional (SEFIN Nacional e ADN). O diferencial é
 
 ## Invariantes (valem como requisito em revisão)
 
-1. **Zero dependências de runtime.** `packages/core` só importa caminhos relativos e módulos `node:`. Nada de node-forge, xml-crypto, axios, fast-xml-parser etc. Dependência de desenvolvimento só com motivo forte. O `scripts/gates.ts` confere isso.
+1. **Zero dependências de runtime.** `packages/core` e `packages/mock` só importam caminhos relativos e módulos `node:`. Nada de node-forge, xml-crypto, axios, fast-xml-parser etc. Dependência de desenvolvimento só com motivo forte. O `scripts/gates.ts` confere isso.
 2. **Node ≥ 22, ESM, TypeScript estrito** com `erasableSyntaxOnly`: sem `enum`, `namespace` ou parameter properties. Os imports usam a extensão `.ts`, e o build reescreve para `.js`.
 3. **Orçamento de tamanho:** caminho de emissão ≤ 50 KB gzip e JS de runtime ≤ 150 KB (`scripts/gates.ts`). Código de uso raro fica atrás de `import()` dinâmico, como o RC2 e cada leiaute.
 4. **Desempenho é afirmação medida.** Nada de "mais rápido" sem número do benchmark reproduzível.
 5. **XML canônico na escrita.** O writer emite direto em C14N 1.0 inclusiva (escapes de `xml/writer.ts`, atributos ordenados), então assinar é só hash e `crypto.sign`, sem DOM. Qualquer XML que entra num digest precisa sair por esse caminho.
 6. **Código gerado:** `packages/core/src/schema/generated/` sai de `pnpm codegen` a partir de `spec/xsd/`. Não se edita à mão. Correções aos XSDs oficiais ficam só em `tools/xsd-codegen/quirks.ts`, com o motivo.
-7. **Comportamento real da SEFIN vence a documentação.** Quando a API real difere do Swagger ou do manual (caixa de campos, `idDps` com o Id da NFS-e, `/dps/{42 dígitos}`, gzip em base64 duplo na consulta de evento; no ADN, `cnpjConsulta` obrigatório na distribuição e código de serviço `01.01.01.000` na parametrização), o código trata os dois formatos, comenta a diferença e o simulador de teste (`packages/core/test/simulador-sefin.ts`, SEFIN e ADN) imita o real.
+7. **Comportamento real da SEFIN vence a documentação.** Quando a API real difere do Swagger ou do manual (caixa de campos, `idDps` com o Id da NFS-e, `/dps/{42 dígitos}`, gzip em base64 duplo na consulta de evento; no ADN, `cnpjConsulta` obrigatório na distribuição e código de serviço `01.01.01.000` na parametrização), o código trata os dois formatos, comenta a diferença e o simulador (`packages/mock`, SEFIN e ADN, usado nos testes) imita o real. O mock não importa o SDK.
 8. **Erros:** `ErroValidacao` (leiaute, antes de assinar), `ErroSefin` (a SEFIN respondeu e recusou; repetir não adianta) e `ErroComunicacao` (sem resposta utilizável; `enviado` diz se pode ter sido processado). A emissão nunca pode duplicar nota nem devolver nota de outra DPS.
 9. **Textos ao usuário, nomes de domínio e documentação em pt-BR**, com acentos.
 
@@ -27,4 +27,4 @@ SDK em TypeScript para a NFS-e Nacional (SEFIN Nacional e ADN). O diferencial é
 pnpm verificar   # typecheck, código gerado em dia, testes, gates
 ```
 
-Os testes usam `node:test` e precisam de `pnpm fixtures` (OpenSSL 3) e do `xmllint` para os testes de conformidade.
+Os testes usam `node:test` e precisam de `pnpm fixtures` (OpenSSL 3, para os certificados de cliente falsos; o mock gera os do servidor sozinho) e do `xmllint` para os testes de conformidade.

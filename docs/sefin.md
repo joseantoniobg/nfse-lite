@@ -74,7 +74,7 @@ Não é prova criptográfica de que a SEFIN emitiu a nota (isso exige verificar 
 
 ## A API real difere do Swagger
 
-Comportamentos observados na produção restrita (versão `SefinNacional_1.8.0`) em 21/12/2026. O cliente trata as duas formas, e o simulador dos testes imita a real.
+Comportamentos observados na produção restrita (versão `SefinNacional_1.8.0`) em 21/12/2026. O cliente trata as duas formas, e o simulador (`@nfse-lite/mock`) imita a real.
 
 | Ponto | Swagger | Real |
 |---|---|---|
@@ -89,7 +89,7 @@ Comportamentos observados na produção restrita (versão `SefinNacional_1.8.0`)
 
 ## Testes
 
-- `test/sefin.test.ts` roda contra `test/simulador-sefin.ts`, um servidor HTTPS com mTLS (certificado de cliente obrigatório, da AC falsa das fixtures). Ele guarda as notas em memória e injeta falhas:
+- `test/sefin.test.ts` roda contra o [`@nfse-lite/mock`](../packages/mock/README.md), um servidor HTTPS com mTLS. Nos testes, ele só aceita certificado de cliente da AC falsa das fixtures. Ele guarda as notas em memória e injeta falhas:
   - conexão cortada antes ou depois de processar;
   - 503 antes ou depois de processar;
   - resposta lenta.

@@ -8,7 +8,7 @@ import { codigoServico, criarClienteAdn, ENDERECOS_ADN, type ClienteAdn } from '
 import { explicarErros } from '../src/erros/index.ts';
 import { compactar, criarClienteSefin, ErroComunicacao, ErroSefin, type ClienteSefin, type NfseEmitida } from '../src/sefin/index.ts';
 import { dpsExportacao } from './exemplos.ts';
-import { caTeste, iniciarSimulador, type Simulador } from './simulador-sefin.ts';
+import { iniciarSimulador, type Simulador } from './simulador-sefin.ts';
 
 const fixtures = join(import.meta.dirname, 'fixtures', 'generated');
 let cert: CertificadoA1;
@@ -21,8 +21,8 @@ before(async () => {
   const { senha } = JSON.parse(readFileSync(join(fixtures, 'manifest.json'), 'utf8'));
   cert = await carregarCertificado({ arquivo: join(fixtures, 'moderno-aes256-sha256.pfx'), senha });
   sim = await iniciarSimulador();
-  sefin = criarClienteSefin({ certificado: cert, ambiente: 'producaoRestrita', url: sim.url, ca: caTeste, timeoutMs: 500, espera: () => 10 });
-  adn = criarClienteAdn({ certificado: cert, ambiente: 'producaoRestrita', url: sim.url, ca: caTeste, timeoutMs: 500, espera: () => 10 });
+  sefin = criarClienteSefin({ certificado: cert, ambiente: 'producaoRestrita', url: sim.url, ca: sim.ca, timeoutMs: 500, espera: () => 10 });
+  adn = criarClienteAdn({ certificado: cert, ambiente: 'producaoRestrita', url: sim.url, ca: sim.ca, timeoutMs: 500, espera: () => 10 });
   // Três notas e o cancelamento da segunda: NSU 1, 2, 3 (NFS-e) e 4 (evento).
   for (let n = 1; n <= 3; n++) {
     const Id = dpsExportacao.Id.slice(0, -15) + String(n).padStart(15, '0');
@@ -119,7 +119,7 @@ test('rejeição do ADN vira ErroSefin com o documento "distribuicao" no catálo
     certificado: { paraTls: () => cert.paraTls() },
     ambiente: 'producaoRestrita',
     url: sim.url,
-    ca: caTeste,
+    ca: sim.ca,
   });
   try {
     await assert.rejects(semCnpj.distribuir(0), (e: unknown) => {
@@ -138,6 +138,8 @@ test('rejeição do ADN vira ErroSefin com o documento "distribuicao" no catálo
 });
 
 test('primeiro NSU do dia, null sem documentos', async () => {
+  // O mock grava a hora real; fixa o dia para o teste não depender da data.
+  for (const d of sim.distribuidos) d.DataHoraGeracao = `2026-12-21${d.DataHoraGeracao.slice(10)}`;
   assert.equal(await adn.primeiroNsu('2026-12-21'), 1);
   assert.equal(await adn.primeiroNsu(new Date('2025-01-01T12:00:00Z')), null);
   await assert.rejects(adn.primeiroNsu('21/12/2026'), RangeError);
@@ -202,7 +204,7 @@ test('falha de comunicação é repetida (consulta é segura); esgotada vira Err
 });
 
 test('resposta grande demais é cortada', async () => {
-  const pequeno = criarClienteAdn({ certificado: cert, ambiente: 'producaoRestrita', url: sim.url, ca: caTeste, limiteResposta: 1024, tentativas: 1 });
+  const pequeno = criarClienteAdn({ certificado: cert, ambiente: 'producaoRestrita', url: sim.url, ca: sim.ca, limiteResposta: 1024, tentativas: 1 });
   try {
     await assert.rejects(pequeno.distribuir(0), ErroComunicacao);
   } finally {
@@ -231,7 +233,7 @@ test('parametrização municipal: convênio, alíquota, histórico, serviços, r
 
 test('404 de rota inexistente (sem corpo) é erro, não "sem documentos"', async () => {
   // url base errada: o ADN real responde 404 sem corpo.
-  const errado = criarClienteAdn({ certificado: cert, ambiente: 'producaoRestrita', url: `${sim.url}/errado`, ca: caTeste });
+  const errado = criarClienteAdn({ certificado: cert, ambiente: 'producaoRestrita', url: `${sim.url}/errado`, ca: sim.ca });
   try {
     for (const f of [() => errado.distribuir(0), () => errado.primeiroNsu('2026-12-21'), () => errado.eventosDaNfse(notas[0]!.chaveAcesso), () => errado.parametros.convenio(3550308)])
       await assert.rejects(f(), (e: unknown) => e instanceof ErroSefin && e.status === 404 && /rota inexistente/.test(e.erros[0]!.descricao));

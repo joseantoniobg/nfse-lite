@@ -156,6 +156,10 @@ Serve para três coisas: testes sem certificado real, CI determinístico e bench
 - Valida o XML com o `xmllint` real dentro do mock (lá o peso não importa), confere a assinatura e devolve as rejeições reais do catálogo.
 - Cenários programáveis: sucesso, rejeição por código, timeout, 5xx intermitente, DPS duplicada (para testar a recuperação idempotente).
 - Distribuído como imagem Docker e como pacote npm. Serve para qualquer linguagem, o que dá alcance além da bolha TS.
+- Entregue em 21/12/2026 (`packages/mock`). O cliente é qualquer certificado, e as rotas de controle ficam em `/__mock/` (ver o [README](../packages/mock/README.md)). Ficaram para depois:
+  - a validação por `xmllint`: o leiaute já é validado no cliente, e o `xmllint` como dependência do mock afastaria quem usa só o Node;
+  - a conferência da assinatura, que espera o canonicalizador de entrada da entrega de verificação de assinatura.
+- Anotado na revisão de segurança do Codex (21/12/2026, com o OK do usuário): o mock não vincula leitura e rotas de controle ao contribuinte do certificado. É uma ferramenta local de teste, sem dados reais, com aviso no README e na CLI, `--ca-clientes` e Docker publicado só em 127.0.0.1.
 
 ## 9. Benchmark público (`@nfse-lite/bench`)
 

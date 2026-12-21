@@ -57,7 +57,7 @@ O município é o código IBGE de 7 dígitos e o número do benefício tem 11 d�
 
 ## A API real difere do Swagger
 
-Comportamentos observados em 21/12/2026, na produção restrita e na produção (parametrização). O cliente segue a API real, e o simulador dos testes a imita.
+Comportamentos observados em 21/12/2026, na produção restrita e na produção (parametrização). O cliente segue a API real, e o simulador (`@nfse-lite/mock`) a imita.
 
 | Ponto | Swagger | Real |
 |---|---|---|
@@ -73,7 +73,7 @@ Na produção restrita, a distribuição atrasa: notas emitidas às 19h34 de 21/
 
 ## Testes
 
-`packages/core/test/adn.test.ts`, contra o simulador (`test/simulador-sefin.ts`), que coloca cada nota e evento recebidos na fila de distribuição:
+`packages/core/test/adn.test.ts`, contra o [`@nfse-lite/mock`](../packages/mock/README.md), que coloca cada nota e evento recebidos na fila de distribuição:
 
 - lote, fim da fila, `lote=false`, iterador lote a lote, NSU que não avança;
 - filtros de inscrição, rejeição sem inscrição, catálogo E22xx;

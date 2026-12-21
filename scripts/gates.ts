@@ -3,7 +3,7 @@
 //   node scripts/gates.ts
 //
 // 1. Zero dependências de runtime: package.json sem dependencies e todo import
-//    de packages/core/src relativo ou "node:".
+//    de packages/core/src e packages/mock/src relativo ou "node:".
 // 2. Orçamento de tamanho: compila para uma pasta temporária e mede o caminho
 //    de emissão (gzip) e o JS de runtime.
 // 3. Privacidade: nenhum valor do .env.local (dados reais de prestador e
@@ -25,10 +25,13 @@ const bloqueia = (m: string) => {
 };
 
 // ---------- 1. zero dependências ----------
-const pkg = JSON.parse(readFileSync(join(core, 'package.json'), 'utf8')) as Record<string, unknown>;
-for (const campo of ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundledDependencies']) {
-  const v = pkg[campo];
-  if (v && Object.keys(v as object).length) bloqueia(`packages/core/package.json tem ${campo}: ${Object.keys(v as object).join(', ')}`);
+const pacotes = ['core', 'mock'].map((p) => join(raiz, 'packages', p));
+for (const dir of pacotes) {
+  const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as Record<string, unknown>;
+  for (const campo of ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundledDependencies']) {
+    const v = pkg[campo];
+    if (v && Object.keys(v as object).length) bloqueia(`${relative(raiz, dir)}/package.json tem ${campo}: ${Object.keys(v as object).join(', ')}`);
+  }
 }
 
 function arquivos(dir: string, filtro: (f: string) => boolean): string[] {
@@ -37,15 +40,17 @@ function arquivos(dir: string, filtro: (f: string) => boolean): string[] {
     .map((e) => join(e.parentPath, e.name));
 }
 let imports = 0;
-for (const f of arquivos(join(core, 'src'), (n) => n.endsWith('.ts'))) {
+for (const f of pacotes.flatMap((d) => arquivos(join(d, 'src'), (n) => n.endsWith('.ts')))) {
   const src = readFileSync(f, 'utf8');
   for (const m of src.matchAll(/(?:^|[^.\w])(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g)) {
     const spec = (m[1] ?? m[2])!;
     imports++;
     if (!spec.startsWith('.') && !spec.startsWith('node:')) bloqueia(`${relative(raiz, f)} importa "${spec}" (só relativo ou node:)`);
+    if (f.includes(`${join('packages', 'mock', 'src')}`) && !spec.startsWith('node:') && !join(f, '..', spec).includes(join('packages', 'mock', 'src')))
+      bloqueia(`${relative(raiz, f)} importa "${spec}": o mock não depende do SDK (serve a qualquer cliente)`);
   }
 }
-if (!bloqueios.length) ok(`zero dependências (${imports} imports, todos relativos ou node:)`);
+if (!bloqueios.length) ok(`zero dependências em core e mock (${imports} imports, todos relativos ou node:)`);
 
 // ---------- 2. tamanho ----------
 const ORCAMENTO_EMISSAO_GZ = 50 * 1024;

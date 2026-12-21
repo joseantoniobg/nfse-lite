@@ -1,0 +1,26 @@
+{
+  "name": "@nfse-lite/mock",
+  "version": "0.0.0",
+  "description": "Simulador da SEFIN Nacional e do ADN (NFS-e Nacional) com mTLS, para testes e benchmark. Sem dependências.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "nfse-lite-mock": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "node --test 'test/**/*.test.ts'"
+  }
+}
