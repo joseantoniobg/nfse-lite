@@ -49,18 +49,23 @@ if (!bloqueios.length) ok(`zero dependências (${imports} imports, todos relativ
 
 // ---------- 2. tamanho ----------
 const ORCAMENTO_EMISSAO_GZ = 50 * 1024;
-const ORCAMENTO_RUNTIME_JS = 150 * 1024;
+const ORCAMENTO_RUNTIME_JS = 150 * 1024; // sem os dados carregados sob demanda (catálogo de erros)
+const ORCAMENTO_CATALOGO = 45 * 1024;
 const out = mkdtempSync(join(tmpdir(), 'nfse-lite-gate-'));
 try {
   execFileSync(join(raiz, 'node_modules', '.bin', 'tsc'), ['-p', core, '--outDir', out, '--declaration', 'false'], { stdio: 'pipe' });
-  const js = arquivos(out, (n) => n.endsWith('.js'));
+  const todos = arquivos(out, (n) => n.endsWith('.js'));
+  const ehCatalogo = (f: string) => /erros[\\/]generated[\\/]catalogo\.js$/.test(f);
+  const catalogo = todos.filter(ehCatalogo).reduce((s, f) => s + statSync(f).size, 0);
+  const js = todos.filter((f) => !ehCatalogo(f));
   const runtime = js.reduce((s, f) => s + statSync(f).size, 0);
-  // Caminho de emissão: tudo menos os leiautes não usados (fica um leiaute) e os .types.js vazios.
+  // Caminho de emissão: tudo menos o outro leiaute e o catálogo de erros (os dois sob demanda).
   const emissao = js.filter((f) => !/v1_01\.schema\.js$/.test(f));
   const gz = gzipSync(Buffer.concat(emissao.map((f) => readFileSync(f)))).length;
   const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
   (gz <= ORCAMENTO_EMISSAO_GZ ? ok : bloqueia)(`caminho de emissão ${kb(gz)} gzip (orçamento ${kb(ORCAMENTO_EMISSAO_GZ)})`);
   (runtime <= ORCAMENTO_RUNTIME_JS ? ok : bloqueia)(`JS de runtime ${kb(runtime)} (orçamento ${kb(ORCAMENTO_RUNTIME_JS)})`);
+  (catalogo > 0 && catalogo <= ORCAMENTO_CATALOGO ? ok : bloqueia)(`catálogo de erros ${kb(catalogo)}, sob demanda (orçamento ${kb(ORCAMENTO_CATALOGO)})`);
 } catch (e) {
   bloqueia(`build falhou: ${(e as { stdout?: Buffer }).stdout?.toString().slice(0, 500) ?? e}`);
 } finally {

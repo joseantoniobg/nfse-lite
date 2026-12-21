@@ -1,3 +1,5 @@
+import type { CodigoErro } from '../erros/generated/codigos.ts';
+
 /** Mensagem de processamento da SEFIN (erro ou alerta). */
 export interface MensagemSefin {
   /** Ex.: "E0014". Pode faltar em respostas fora do padrão. */
@@ -12,6 +14,8 @@ export interface MensagemSefin {
  */
 export class ErroSefin extends Error {
   override readonly name = 'ErroSefin';
+  /** Operação que falhou: "emissão", "registro de evento", "consulta da NFS-e"... */
+  readonly operacao: string;
   readonly status: number;
   readonly erros: readonly MensagemSefin[];
   /** Corpo bruto da resposta, para diagnóstico. */
@@ -19,12 +23,13 @@ export class ErroSefin extends Error {
   constructor(operacao: string, status: number, erros: readonly MensagemSefin[], resposta: string) {
     const lista = erros.map((e) => `${e.codigo ? e.codigo + ': ' : ''}${e.descricao}${e.complemento ? ` (${e.complemento})` : ''}`);
     super(`${operacao} recusada pela SEFIN (HTTP ${status}): ${lista.join('; ') || 'sem detalhes'}`);
+    this.operacao = operacao;
     this.status = status;
     this.erros = erros;
     this.resposta = resposta;
   }
-  /** Se a SEFIN devolveu este código (ex.: "E0014"). */
-  tem(codigo: string): boolean {
+  /** Se a SEFIN devolveu este código (ex.: "E0014"). Detalhes: `explicarErros(erro)` de `nfse-lite/erros`. */
+  tem(codigo: CodigoErro | (string & {})): boolean {
     return this.erros.some((e) => e.codigo === codigo);
   }
 }
