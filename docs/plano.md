@@ -208,7 +208,10 @@ O ponto de decisão é o fim da S0. Se o spike falhar em ler o .pfx ou em ter a 
 2. Ler o texto oficial do Ato Conjunto nº 7/2026 e fechar a tabela da seção 7.
 3. Rodar o spike da S0.
 
-### Anotado na revisão do Codex (S1, cliente SEFIN)
+### Anotado na revisão do Codex (S1 e S2, clientes SEFIN e ADN)
 
-- **Verificar a assinatura da NFS-e devolvida** (e dos eventos). Hoje o cliente confere a chave e que a DPS embutida é a enviada (infDPS byte a byte e SignatureValue), mas a autenticidade da nota vem só do TLS com a SEFIN. Exige canonicalizar XML de entrada (a SEFIN não devolve em forma canônica) e conhecer o certificado de assinatura da SEFIN.
+- **Verificar a assinatura da SEFIN** na NFS-e, nos eventos (inclusive o `e105102` da substituição) e nos documentos do ADN. Hoje a conferência é estrutural: chave e Id lidos pela estrutura, DPS e pedido de evento embutidos byte a byte, sem comentário, CDATA ou PI. A autenticidade vem do TLS com o endereço oficial. Achado MÉDIA repetido nas revisões de S2; anotado com o acordo do mantenedor em 21/12/2026, como **entrega própria, depois da compactação dos descritores** (que libera espaço no orçamento). Escopo:
+  - canonicalizador de entrada C14N 1.0 (a SEFIN reserializa com tags autofechadas, fora da forma canônica);
+  - verificação do SignedInfo e do digest do elemento referenciado;
+  - cadeia do certificado até a raiz ICP-Brasil e identidade do signatário (sem isso, um servidor falso assinaria com o próprio certificado). Sem dependências: `node:crypto` (`X509Certificate.verify`).
 - **Limpar o histórico antes de abrir o repositório:** o commit a369232 (na main) tem uma chave de acesso real num teste, já trocada por fictícia no commit seguinte.
