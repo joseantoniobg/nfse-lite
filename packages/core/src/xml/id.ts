@@ -11,18 +11,26 @@ const ESPACO = String.raw`[ \t\r\n]`;
 const INICIO = 4096;
 const cache = new Map<string, RegExp>();
 
-/** Os 50 caracteres da chave no Id de `<raiz><filho Id="{prefixo}{chave}{sufixo numérico}">`, ou undefined. */
-export function chaveDoId(xml: string, raiz: string, filho: string, prefixo: string, sufixo = 0): string | undefined {
-  const k = `${raiz}/${filho}/${prefixo}/${sufixo}`;
+/** O Id de `<raiz ...><filho ... Id="...">`, ou undefined (só letras e dígitos, até 80). */
+export function idDoElemento(xml: string, raiz: string, filho: string): string | undefined {
+  const k = `${raiz}/${filho}`;
   let re = cache.get(k);
   if (!re) {
     re = new RegExp(
       String.raw`^\uFEFF?${ESPACO}*(?:<\?xml${ESPACO}[^?]*\?>${ESPACO}*)?<${raiz}(?:${ESPACO}+${ATRIBUTO})*${ESPACO}*>${ESPACO}*` +
-        String.raw`<${filho}(?:${ESPACO}+${ATRIBUTO})*?${ESPACO}+Id="${prefixo}([0-9A-Z]{50})[0-9]{${sufixo}}"`,
+        String.raw`<${filho}(?:${ESPACO}+${ATRIBUTO})*?${ESPACO}+Id="([0-9A-Za-z]{1,80})"`,
     );
     cache.set(k, re);
   }
   return re.exec(xml.slice(0, INICIO))?.[1];
+}
+
+/** Os 50 caracteres da chave no Id de `<raiz><filho Id="{prefixo}{chave}{sufixo numérico}">`, ou undefined. */
+export function chaveDoId(xml: string, raiz: string, filho: string, prefixo: string, sufixo = 0): string | undefined {
+  const id = idDoElemento(xml, raiz, filho);
+  if (!id?.startsWith(prefixo) || id.length !== prefixo.length + 50 + sufixo) return undefined;
+  const chave = id.slice(prefixo.length, prefixo.length + 50);
+  return /^[0-9A-Z]{50}$/.test(chave) && /^[0-9]*$/.test(id.slice(prefixo.length + 50)) ? chave : undefined;
 }
 
 /**

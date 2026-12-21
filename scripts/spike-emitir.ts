@@ -1,8 +1,10 @@
 // Spike da S0: monta uma DPS v1.02 mínima, assina com o assinador nativo e,
 // com --enviar, manda para a PRODUÇÃO RESTRITA (homologação, sem efeito fiscal).
 //
-//   node scripts/spike-emitir.ts [--enviar [--ciclo]] [--alg sha1|sha256] [--nacional] [--com-indop]
+//   node scripts/spike-emitir.ts [--enviar [--ciclo] [--substituir]] [--alg sha1|sha256] [--nacional] [--com-indop]
 //
+// --substituir: depois de emitir, emite uma substituta (grupo subst), confere o
+// evento e105102 na original, reenvia a substituta e tenta substituir de novo.
 // --ciclo: depois de emitir, reenvia a mesma DPS (recuperação idempotente),
 // consulta DPS e NFS-e, cancela a nota e consulta o evento.
 //
@@ -131,6 +133,39 @@ try {
   const { nfseXml: _x, ...resumo } = nota;
   console.dir({ emitir: { ms: ms(t), ...resumo } }, { depth: 4 });
 
+  if (process.argv.includes('--substituir')) {
+    // Substituição: nova DPS (outro número) com o grupo subst apontando para a nota.
+    const numero2 = String(Number(numero) + 1);
+    const id2 = idDps({ municipio, inscricao: cnpj, serie, numero: numero2 });
+    const substituta: V102.TCInfDPS = {
+      ...infDPS,
+      Id: id2,
+      nDPS: numero2,
+      subst: { chSubstda: nota.chaveAcesso, cMotivo: '99', xMotivo: 'Substituicao de teste do nfse-lite na producao restrita.' },
+    };
+    const xml2 = await gerarDps('1.02', substituta, { certificado: cert, algoritmo: alg });
+    writeFileSync(join(saida, `${id2}.xml`), xml2);
+    t = performance.now();
+    const nova = await sefin.substituir(xml2);
+    writeFileSync(join(saida, `${id2}.nfse.xml`), nova.nfseXml);
+    if (nova.evento) writeFileSync(join(saida, `${id}.e105102.xml`), nova.evento.eventoXml);
+    console.log({
+      substituir: { ms: ms(t), recuperada: nova.recuperada, outraChave: nova.chaveAcesso !== nota.chaveAcesso, eventoNaOriginal: !!nova.evento, bytesEvento: nova.evento?.eventoXml.length },
+    });
+    t = performance.now();
+    const reenvio = await sefin.substituir(xml2);
+    console.log({ reenvioSubstituta: { ms: ms(t), recuperada: reenvio.recuperada, mesmaChave: reenvio.chaveAcesso === nova.chaveAcesso } });
+    // Substituir de novo a mesma original: deve ser recusado.
+    const numero3 = String(Number(numero) + 2);
+    const id3 = idDps({ municipio, inscricao: cnpj, serie, numero: numero3 });
+    try {
+      await sefin.substituir(await gerarDps('1.02', { ...substituta, Id: id3, nDPS: numero3 }, { certificado: cert, algoritmo: alg }));
+      console.log({ segundaSubstituicao: 'ACEITA (inesperado)' });
+    } catch (e) {
+      console.log({ segundaSubstituicao: e instanceof ErroSefin ? (await explicarErros(e)).map((m) => `${m.codigo}: ${m.descricao.slice(0, 120)}`) : String(e) });
+    }
+  }
+
   if (process.argv.includes('--ciclo')) {
     // Ciclo completo: reenvio idempotente, consultas, cancelamento.
     t = performance.now();
@@ -162,7 +197,10 @@ try {
     t = performance.now();
     const ev = await sefin.registrarEvento(nota.chaveAcesso, pedido);
     writeFileSync(join(saida, `${id}.evento.xml`), ev.eventoXml);
-    console.log({ cancelar: { ms: ms(t), bytes: ev.eventoXml.length } });
+    console.log({ cancelar: { ms: ms(t), bytes: ev.eventoXml.length, recuperado: ev.recuperado } });
+    t = performance.now();
+    const ev2 = await sefin.registrarEvento(nota.chaveAcesso, pedido);
+    console.log({ reenvioMesmoPedido: { ms: ms(t), recuperado: ev2.recuperado, mesmoXml: ev2.eventoXml === ev.eventoXml } });
     t = performance.now();
     const cons = await sefin.consultarEvento(nota.chaveAcesso, 101101);
     console.log({ consultarEvento: { ms: ms(t), mesmoXml: cons?.eventoXml === ev.eventoXml, encontrado: !!cons } });

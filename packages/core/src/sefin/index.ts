@@ -4,7 +4,7 @@
 import { setTimeout as esperar } from 'node:timers/promises';
 import { campo, ErroComunicacao, ErroSefin, mensagens, texto, type MensagemSefin } from './erros.ts';
 import { compactar, criarTransporte, descompactar, type RespostaHttp, type Transporte } from './http.ts';
-import { chaveDoId, marcacaoSimples, ocorrencias } from '../xml/id.ts';
+import { chaveDoId, idDoElemento, marcacaoSimples, ocorrencias } from '../xml/id.ts';
 
 export { ErroComunicacao, ErroSefin, type MensagemSefin } from './erros.ts';
 export { compactar, descompactar } from './http.ts';
@@ -72,6 +72,22 @@ export interface Evento extends Processamento {
   eventoXml: string;
   /** Só na consulta. */
   dataHoraRecebimento?: string;
+  /**
+   * Só no registro: true se o evento já estava registrado com este mesmo
+   * pedido (resposta perdida numa tentativa anterior, ou pedido reenviado).
+   */
+  recuperado?: boolean;
+}
+
+export interface NfseSubstituta extends NfseEmitida {
+  /** Chave da NFS-e substituída (o chSubstda da DPS). */
+  substituida: string;
+  /**
+   * Evento de cancelamento por substituição (e105102) que a SEFIN registra
+   * sozinha na nota substituída, já conferido: aponta para esta nota. null se
+   * ainda não aparecer na consulta (consulte depois com consultarEvento).
+   */
+  evento: Evento | null;
 }
 
 export interface ClienteSefin {
@@ -81,15 +97,27 @@ export interface ClienteSefin {
    * (E0014), recupera a nota por `GET /dps/{id}` em vez de duplicar.
    */
   emitir(dpsXml: string): Promise<NfseEmitida>;
+  /**
+   * Emite uma NFS-e substituta: a DPS traz o grupo subst (chSubstda, cMotivo,
+   * xMotivo). A SEFIN gera a nova nota e registra sozinha o cancelamento por
+   * substituição (e105102) na original; o cliente confere esse evento.
+   * Idempotente como `emitir`.
+   */
+  substituir(dpsXml: string): Promise<NfseSubstituta>;
   /** Chave de acesso da NFS-e gerada a partir da DPS, ou null se não houver. Aceita o Id com ou sem "DPS". */
   consultarDps(idDps: string): Promise<(Processamento & { chaveAcesso: string; idDps: string }) | null>;
   /** Só verifica se já existe NFS-e para a DPS (HEAD, sem corpo). */
   existeDps(idDps: string): Promise<boolean>;
   /** XML da NFS-e, ou null se a chave não existir. */
   consultarNfse(chaveAcesso: string): Promise<(Processamento & { chaveAcesso: string; nfseXml: string }) | null>;
-  /** Registra um pedido de evento assinado (cancelamento etc.) e devolve o evento. */
+  /**
+   * Registra um pedido de evento assinado (cancelamento etc.) e devolve o
+   * evento, conferido: é desta chave e deste tipo e contém o pedido enviado.
+   * Idempotente: se a resposta se perder ou o evento já existir com este
+   * mesmo pedido, devolve o registrado (`recuperado: true`).
+   */
   registrarEvento(chaveAcesso: string, pedidoXml: string): Promise<Evento>;
-  /** Evento registrado, ou null se não existir. */
+  /** Evento registrado (conferido: desta chave, tipo e sequência), ou null se não existir. */
   consultarEvento(chaveAcesso: string, tipoEvento: string | number, numSeqEvento?: number): Promise<Evento | null>;
   /** Fecha as conexões abertas (o processo pode sair sem isso; ver keepAlive). */
   fechar(): void;
@@ -116,21 +144,43 @@ function errosDe(r: RespostaHttp): MensagemSefin[] {
 }
 
 /**
- * O que identifica a DPS dentro de um XML: a infDPS (byte a byte) e o valor da
- * assinatura. A SEFIN embute a DPS na NFS-e preservando os dois; o restante
- * do bloco Signature ela reserializa (tags autofechadas), então não serve.
+ * O que identifica um documento assinado dentro de outro: o elemento inf*
+ * (byte a byte) e o valor da assinatura. A SEFIN embute a DPS na NFS-e, e o
+ * pedido de evento no evento, preservando os dois; o restante do bloco
+ * Signature ela reserializa (tags autofechadas), então não serve.
  */
-function identidadeDps(xml: string): { inf: string; assinatura: string } | undefined {
-  const i = xml.indexOf('<DPS');
+function identidade(xml: string, raiz: 'DPS' | 'pedRegEvento', inf: 'infDPS' | 'infPedReg'): { inf: string; assinatura: string } | undefined {
+  const i = xml.indexOf(`<${raiz}`);
   if (i < 0) return undefined;
-  const fim = xml.indexOf('</DPS>', i);
+  const fim = xml.indexOf(`</${raiz}>`, i);
   if (fim < 0) return undefined;
-  const dps = xml.slice(i, fim);
-  const a = dps.indexOf('<infDPS');
-  const b = dps.indexOf('</infDPS>');
-  const sig = /<SignatureValue>([^<]+)<\/SignatureValue>/.exec(dps)?.[1];
+  const doc = xml.slice(i, fim);
+  const a = doc.indexOf(`<${inf}`);
+  const b = doc.indexOf(`</${inf}>`);
+  const sig = /<SignatureValue>([^<]+)<\/SignatureValue>/.exec(doc)?.[1];
   if (a < 0 || b < a || !sig) return undefined;
-  return { inf: dps.slice(a, b + '</infDPS>'.length), assinatura: sig.replace(/\s+/g, '') };
+  return { inf: doc.slice(a, b + `</${inf}>`.length), assinatura: sig.replace(/\s+/g, '') };
+}
+
+/**
+ * Confere um evento devolvido pela SEFIN: Id <evento><infEvento
+ * Id="EVT{chave}{tipo}{seq, 3 dígitos}"> lido pela estrutura, sem marcação
+ * escondida e, se o pedido for dado, com uma só infPedReg idêntica à enviada.
+ */
+function eventoConfere(eventoXml: string, chave: string, tipo: string, seq: number | undefined, pedidoXml?: string): boolean {
+  if (!marcacaoSimples(eventoXml)) return false;
+  const id = idDoElemento(eventoXml, 'evento', 'infEvento');
+  const prefixo = `EVT${chave}${tipo}`;
+  if (!id?.startsWith(prefixo) || !/^\d{3}$/.test(id.slice(prefixo.length))) return false;
+  if (seq !== undefined && Number(id.slice(prefixo.length)) !== seq) return false;
+  if (pedidoXml === undefined) return true;
+  const nosso = identidade(pedidoXml, 'pedRegEvento', 'infPedReg');
+  const deles = identidade(eventoXml, 'pedRegEvento', 'infPedReg');
+  return ocorrencias(eventoXml, 'infPedReg') === 1 && !!nosso && !!deles && nosso.inf === deles.inf && nosso.assinatura === deles.assinatura;
+}
+
+function erroEvento(operacao: string, status: number, descricao: string, resposta: string): ErroSefin {
+  return new ErroSefin(operacao, status, [{ codigo: 'divergencia', descricao }], resposta);
 }
 
 /**
@@ -143,8 +193,8 @@ function divergencia(nfseXml: string, chaveAcesso: string, dpsXml: string): 'cha
   // CDATA ou PI: um Id ou um infDPS escondido não engana a comparação.
   if (!CHAVE.test(chaveAcesso) || !marcacaoSimples(nfseXml) || chaveDoId(nfseXml, 'NFSe', 'infNFSe', 'NFS') !== chaveAcesso) return 'chave';
   if (ocorrencias(nfseXml, 'infDPS') !== 1) return 'dps';
-  const nossa = identidadeDps(dpsXml);
-  const deles = identidadeDps(nfseXml);
+  const nossa = identidade(dpsXml, 'DPS', 'infDPS');
+  const deles = identidade(nfseXml, 'DPS', 'infDPS');
   if (!nossa || !deles || nossa.inf !== deles.inf || nossa.assinatura !== deles.assinatura) return 'dps';
   return undefined;
 }
@@ -302,10 +352,76 @@ export function criarClienteSefin(op: OpcoesCliente): ClienteSefin {
   }
 
   async function registrarEvento(chaveAcesso: string, pedidoXml: string): Promise<Evento> {
-    const r = await chamar('POST', `/nfse/${validarChave(chaveAcesso)}/eventos`, { pedidoRegistroEventoXmlGZipB64: compactar(pedidoXml) });
-    const b64 = texto(r.json, 'eventoXmlGZipB64');
-    if (r.status >= 200 && r.status < 300 && b64) return { ...processamento(r.json), eventoXml: descompactar(b64) };
-    throw new ErroSefin('registro de evento', r.status, errosDe(r), r.texto);
+    validarChave(chaveAcesso);
+    // O tipo vem do Id do pedido (PRE{chave}{tipo}), que precisa ser desta chave.
+    const idPedido = idDoElemento(pedidoXml, 'pedRegEvento', 'infPedReg');
+    const m = idPedido ? /^PRE([0-9A-Z]{50})(\d{6})$/.exec(idPedido) : null;
+    if (!m || m[1] !== chaveAcesso) throw new RangeError(`o pedido de evento não é desta chave (Id esperado: PRE${chaveAcesso} + tipo)`);
+    const tipo = m[2]!;
+    const corpo = { pedidoRegistroEventoXmlGZipB64: compactar(pedidoXml) };
+
+    /** O evento deste tipo já registrado com este mesmo pedido, se houver. */
+    async function jaRegistrado(): Promise<Evento | null> {
+      const ev = await consultarEvento(chaveAcesso, tipo, 1);
+      return ev && eventoConfere(ev.eventoXml, chaveAcesso, tipo, 1, pedidoXml) ? { ...ev, recuperado: true } : null;
+    }
+
+    let ultimo: ErroComunicacao | undefined;
+    let talvezRegistrado = false;
+    for (let n = 1; n <= tentativas; n++) {
+      if (n > 1) await esperar(espera(n - 1));
+      if (talvezRegistrado) {
+        try {
+          const rec = await jaRegistrado();
+          if (rec) return rec;
+        } catch (e) {
+          if (!(e instanceof ErroComunicacao)) throw e;
+          ultimo = e;
+          continue;
+        }
+      }
+      let r: RespostaHttp;
+      try {
+        r = await chamar('POST', `/nfse/${chaveAcesso}/eventos`, corpo);
+      } catch (e) {
+        if (!(e instanceof ErroComunicacao)) throw e;
+        ultimo = e;
+        talvezRegistrado ||= e.enviado;
+        continue;
+      }
+      const b64 = texto(r.json, 'eventoXmlGZipB64');
+      if (r.status >= 200 && r.status < 300 && b64) {
+        const eventoXml = descompactar(b64);
+        if (!eventoConfere(eventoXml, chaveAcesso, tipo, undefined, pedidoXml))
+          throw erroEvento('registro de evento', r.status, 'o evento devolvido não contém o pedido enviado, ou não é desta chave e tipo', r.texto);
+        return { ...processamento(r.json), eventoXml, recuperado: false };
+      }
+      // Recusa: se o mesmo pedido já está registrado (reenvio), devolver o evento.
+      const erro = new ErroSefin('registro de evento', r.status, errosDe(r), r.texto);
+      const rec = r.status < 500 ? await jaRegistrado().catch(() => null) : null;
+      if (rec) return rec;
+      throw erro;
+    }
+    throw new ErroComunicacao(
+      `registro de evento sem resposta após ${tentativas} tentativa(s)${talvezRegistrado ? '; o evento pode ter sido registrado: consulte com consultarEvento' : ''}: ${ultimo?.message}`,
+      talvezRegistrado,
+      ultimo,
+    );
+  }
+
+  async function substituir(dpsXml: string): Promise<NfseSubstituta> {
+    // A DPS é nossa (assinada aqui): basta achar o grupo subst dentro da infDPS.
+    const inf = identidade(dpsXml, 'DPS', 'infDPS')?.inf ?? '';
+    const substituida = /<subst>[ \t\r\n]*<chSubstda>([0-9A-Z]{50})<\/chSubstda>/.exec(inf)?.[1];
+    if (!substituida || !CHAVE.test(substituida)) throw new RangeError('a DPS não tem o grupo subst com chSubstda: para nota nova, use emitir');
+    const nota = await emitir(dpsXml);
+    const evento = await consultarEvento(substituida, 105102, 1);
+    if (evento) {
+      const aponta = [...evento.eventoXml.matchAll(/<chSubstituta>([0-9A-Z]{50})<\/chSubstituta>/g)].map((x) => x[1]);
+      if (aponta.length !== 1 || aponta[0] !== nota.chaveAcesso)
+        throw erroEvento('emissão', 409, `a nota ${substituida} foi substituída por outra NFS-e, não por ${nota.chaveAcesso}`, evento.eventoXml);
+    }
+    return { ...nota, substituida, evento };
   }
 
   async function consultarEvento(chaveAcesso: string, tipoEvento: string | number, numSeqEvento = 1): Promise<Evento | null> {
@@ -320,6 +436,8 @@ export function criarClienteSefin(op: OpcoesCliente): ClienteSefin {
     const b64 = texto(r.json, 'eventoXmlGZipB64') ?? texto(item, 'arquivoXml');
     if (r.status === 200 && b64) {
       const ev: Evento = { ...processamento(r.json), eventoXml: descompactar(b64) };
+      if (!eventoConfere(ev.eventoXml, chaveAcesso, tipo, numSeqEvento))
+        throw erroEvento('consulta de evento', r.status, `o evento devolvido não é o ${tipo} nº ${numSeqEvento} desta chave`, r.texto);
       const recebido = texto(item, 'dataHoraRecebimento');
       if (recebido) ev.dataHoraRecebimento = recebido;
       return ev;
@@ -334,5 +452,5 @@ export function criarClienteSefin(op: OpcoesCliente): ClienteSefin {
     throw new ErroSefin('consulta da DPS', r.status, errosDe(r), r.texto);
   }
 
-  return { emitir, consultarDps, existeDps, consultarNfse, registrarEvento, consultarEvento, fechar: transporte.fechar };
+  return { emitir, substituir, consultarDps, existeDps, consultarNfse, registrarEvento, consultarEvento, fechar: transporte.fechar };
 }

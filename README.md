@@ -32,7 +32,7 @@ try {
 |---|---|---|
 | `nfse-lite/cert` | Lê o certificado A1 (.pfx), inclusive os legados com RC2 | [s0-spike](docs/s0-spike.md) |
 | `nfse-lite/dps` | Tipos e validação gerados dos XSDs oficiais (1.01 e 1.02), assinatura XMLDSig | [leiaute](docs/leiaute.md) |
-| `nfse-lite/sefin` | Emissão idempotente, consultas, cancelamento e eventos | [sefin](docs/sefin.md) |
+| `nfse-lite/sefin` | Emissão idempotente, substituição, consultas, cancelamento e eventos | [sefin](docs/sefin.md) |
 | `nfse-lite/adn` | Distribuição por NSU, eventos de uma NFS-e e parâmetros municipais (alíquotas, convênio, retenções) | [adn](docs/adn.md) |
 | `nfse-lite/erros` | Catálogo dos 616 códigos de erro, gerado das planilhas oficiais e do Swagger do ADN | [erros](docs/erros.md) |
 
