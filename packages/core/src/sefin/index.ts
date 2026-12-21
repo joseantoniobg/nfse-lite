@@ -52,7 +52,11 @@ export interface Processamento {
 export interface NfseEmitida extends Processamento {
   chaveAcesso: string;
   idDps: string;
-  /** XML da NFS-e gerada pela SEFIN (inclui a DPS assinada). */
+  /**
+   * XML da NFS-e gerada pela SEFIN (inclui a DPS assinada). O cliente confere
+   * a chave e que a DPS dentro é a enviada; a assinatura da NFS-e em si ainda
+   * não é verificada (a autenticidade vem do TLS com a SEFIN).
+   */
   nfseXml: string;
   alertas: MensagemSefin[];
   /**
@@ -110,22 +114,36 @@ function errosDe(r: RespostaHttp): MensagemSefin[] {
   return m.length ? m : [{ descricao: r.texto.slice(0, 500) || 'resposta vazia' }];
 }
 
-/** DigestValue da assinatura da DPS: identifica o conteúdo assinado. */
-function digestDaDps(xml: string): string | undefined {
+/**
+ * O que identifica a DPS dentro de um XML: a infDPS (byte a byte) e o valor da
+ * assinatura. A SEFIN embute a DPS na NFS-e preservando os dois; o restante
+ * do bloco Signature ela reserializa (tags autofechadas), então não serve.
+ */
+function identidadeDps(xml: string): { inf: string; assinatura: string } | undefined {
   const i = xml.indexOf('<DPS');
   if (i < 0) return undefined;
-  const f = xml.indexOf('</DPS>', i);
-  return /<DigestValue>([^<]+)<\/DigestValue>/.exec(xml.slice(i, f < 0 ? undefined : f))?.[1];
+  const fim = xml.indexOf('</DPS>', i);
+  if (fim < 0) return undefined;
+  const dps = xml.slice(i, fim);
+  const a = dps.indexOf('<infDPS');
+  const b = dps.indexOf('</infDPS>');
+  const sig = /<SignatureValue>([^<]+)<\/SignatureValue>/.exec(dps)?.[1];
+  if (a < 0 || b < a || !sig) return undefined;
+  return { inf: dps.slice(a, b + '</infDPS>'.length), assinatura: sig.replace(/\s+/g, '') };
 }
 
+const ID_NFSE = /<infNFSe\b[^>]*?\bId="NFS([0-9A-Z]{50})"/;
+
 /**
- * Confere que a NFS-e é desta chave e foi gerada a partir desta DPS (mesmo
- * digest de assinatura). Devolve o problema, ou undefined se estiver tudo certo.
+ * Confere que a NFS-e é desta chave e foi gerada a partir desta DPS. Não é
+ * prova criptográfica de que a SEFIN emitiu a nota (isso exige verificar a
+ * assinatura da própria NFS-e): protege contra resposta trocada ou corrompida.
  */
 function divergencia(nfseXml: string, chaveAcesso: string, dpsXml: string): 'chave' | 'dps' | undefined {
-  if (!new RegExp(`<infNFSe\\b[^>]*\\bId="NFS${chaveAcesso}"`).test(nfseXml)) return 'chave';
-  const nosso = digestDaDps(dpsXml);
-  if (!nosso || nosso !== digestDaDps(nfseXml)) return 'dps';
+  if (!CHAVE.test(chaveAcesso) || ID_NFSE.exec(nfseXml)?.[1] !== chaveAcesso) return 'chave';
+  const nossa = identidadeDps(dpsXml);
+  const deles = identidadeDps(nfseXml);
+  if (!nossa || !deles || nossa.inf !== deles.inf || nossa.assinatura !== deles.assinatura) return 'dps';
   return undefined;
 }
 
@@ -138,7 +156,7 @@ function erroDivergencia(status: number, chaveAcesso: string, motivo: 'chave' | 
         codigo: 'divergencia',
         descricao:
           motivo === 'chave'
-            ? 'a chave de acesso devolvida não corresponde ao Id da NFS-e no XML'
+            ? 'a chave de acesso devolvida é inválida ou não corresponde ao Id da NFS-e no XML'
             : 'a NFS-e devolvida não contém a DPS enviada',
         complemento: `chave ${chaveAcesso}; confira com consultarDps antes de reenviar`,
       },

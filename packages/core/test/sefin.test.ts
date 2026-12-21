@@ -145,6 +145,23 @@ test('resposta de sucesso que não corresponde à DPS enviada é recusada', asyn
   });
   sim.adulterar = (r) => ({ ...r, chaveAcesso: r.chaveAcesso.slice(0, -1) + (r.chaveAcesso.endsWith('0') ? '1' : '0') });
   await assert.rejects(cliente.emitir(await dps()), (e: unknown) => e instanceof ErroSefin && /chave de acesso devolvida/.test(e.message));
+
+  // Chave com metacaracteres de regex (ReDoS) é recusada pelo formato, em tempo constante.
+  sim.adulterar = (r) => ({ ...r, chaveAcesso: '(a+)+z' });
+  const t0 = performance.now();
+  await assert.rejects(cliente.emitir(await dps()), (e: unknown) => e instanceof ErroSefin && e.tem('divergencia'));
+  assert.ok(performance.now() - t0 < 1000);
+
+  // Mesmo digest declarado, conteúdo diferente: a infDPS é comparada byte a byte.
+  sim.adulterar = (r) => ({ ...r, xml: r.xml.replace('Serviço de teste', 'Serviço trocado') });
+  await assert.rejects(cliente.emitir(await dps()), (e: unknown) => e instanceof ErroSefin && /não contém a DPS enviada/.test(e.message));
+});
+
+test('a conferência tolera a reserialização do bloco Signature feita pela SEFIN', async () => {
+  // A SEFIN real devolve <CanonicalizationMethod ... /> autofechado e sem espaço entre tags.
+  sim.adulterar = (r) => ({ ...r, xml: r.xml.replace(/<(CanonicalizationMethod|SignatureMethod|Transform|DigestMethod)( [^>]*)><\/\1>/g, '<$1$2 />') });
+  const nota = await cliente.emitir(await dps());
+  assert.match(nota.nfseXml, /<CanonicalizationMethod [^>]+ \/>/);
 });
 
 test('esgota as tentativas: ErroComunicacao diz se pode ter sido processada', async () => {
