@@ -35,7 +35,7 @@ const convenio = await adn.parametros.convenio('3550308');
 
 Um documento com o XML ilegível faz o lote inteiro falhar, com o NSU na mensagem. O cliente não devolve um lote menor em silêncio, porque pular um documento perderia uma nota ou um cancelamento.
 
-O XML de NFS-e e de evento precisa trazer a chave dos metadados (`<infNFSe Id="NFS{chave}">`, `<infEvento Id="EVT{chave}…">`), e `eventosDaNfse` recusa documento de outra chave. A **assinatura** do XML ainda não é conferida: quem trata o documento como prova deve verificá-la (no plano).
+O XML de NFS-e e de evento precisa trazer a chave dos metadados, lida pela estrutura (`<NFSe><infNFSe Id="NFS{chave}">`, `<evento><infEvento Id="EVT{chave}{tipo}{seq}">`) e sem comentário, CDATA ou instrução de processamento que esconda outro `Id`. `eventosDaNfse` recusa documento de outra chave. A **assinatura** do XML ainda não é conferida: quem trata o documento como prova deve verificá-la (no plano).
 
 Só "nada localizado" vira lista vazia: E2220/E2230 na distribuição, E2240 nos eventos. O E2241 (chave de outro contribuinte) também é 404, mas vira `ErroSefin`, como o 404 sem corpo de uma rota inexistente.
 
@@ -69,7 +69,7 @@ Comportamentos observados em 21/12/2026, na produção restrita e na produção 
 | `ArquivoXml` | gzip em base64 | gzip em base64 simples, ao contrário da consulta de evento da SEFIN (base64 duplo). O `descompactar` aceita os dois. |
 | `DataHoraGeracao` | `date-time` | Hora local sem fuso (`2026-12-21T18:27:16.387`). O cliente repassa o texto como veio. |
 
-Na produção restrita, um lote com 14 documentos levou ~100 a 300 ms, o fim da fila ~35 ms e cada consulta de parametrização de 25 a 50 ms (a lista de serviços, com ~340 itens, de 300 a 500 ms).
+Na produção restrita, a distribuição atrasa: notas emitidas às 19h34 de 21/12 ainda não estavam no ADN um minuto depois. Na produção restrita, um lote com 14 documentos levou ~100 a 300 ms, o fim da fila ~35 ms e cada consulta de parametrização de 25 a 50 ms (a lista de serviços, com ~340 itens, de 300 a 500 ms).
 
 ## Testes
 

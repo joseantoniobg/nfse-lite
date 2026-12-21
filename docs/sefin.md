@@ -23,11 +23,21 @@ O `emitir` trata cada caso:
 |---|---|
 | Falha antes de o pedido sair (DNS, conexão recusada, TLS) | Reenvia, porque é seguro. |
 | Falha depois de o pedido sair, ou HTTP 5xx | Consulta `GET /dps/{id}` antes de reenviar. Se a nota existe, devolve com `recuperada: true`. Se a consulta também falha, tenta de novo, sem reenviar às cegas. |
-| Rejeição E0014 (série e número já usados) | Recupera a nota existente, mas só se ela foi gerada **a partir desta mesma DPS**. A NFS-e traz a DPS assinada dentro, e o cliente compara o digest da assinatura. Se a DPS for outra, lança `ErroSefin` (409), em vez de devolver a nota alheia. |
+| Rejeição E0014 (série e número já usados) | Recupera a nota existente, mas só se ela foi gerada **a partir desta mesma DPS**. A NFS-e traz a DPS assinada dentro, e o cliente compara a `infDPS` byte a byte e o `SignatureValue`. Se a DPS for outra, lança `ErroSefin` (409), em vez de devolver a nota alheia. |
 | Rejeição de regra | `ErroSefin` com os códigos (`erro.tem('E0187')`), sem repetir. |
 | Tentativas esgotadas | `ErroComunicacao`. O campo `enviado` diz se a DPS pode ter sido processada. |
 
 As conexões são reaproveitadas (keep-alive). O handshake TLS com troca de certificado acontece uma vez, não a cada chamada. Na produção restrita, a emissão levou de 280 a 680 ms e cada consulta de 30 a 50 ms.
+
+## Conferência da resposta
+
+Toda NFS-e devolvida (emissão, recuperação) passa pela mesma conferência, antes de chegar a quem chamou:
+
+- a chave tem o formato do leiaute e é a do `Id` de `<NFSe><infNFSe Id="NFS{chave}">`, lido pela estrutura (raiz e primeiro filho, atributo a atributo), não por busca solta;
+- o XML não tem comentário, CDATA, DOCTYPE nem instrução de processamento além da declaração, então nenhuma `infDPS` ou `Id` fica escondido;
+- há uma só `infDPS`, idêntica à enviada, com o mesmo `SignatureValue`.
+
+Não é prova criptográfica de que a SEFIN emitiu a nota (isso exige verificar a assinatura da NFS-e, no plano). Protege contra resposta trocada, corrompida ou montada para enganar a comparação.
 
 ## A API real difere do Swagger
 

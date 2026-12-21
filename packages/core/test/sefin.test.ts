@@ -157,6 +157,25 @@ test('resposta de sucesso que não corresponde à DPS enviada é recusada', asyn
   await assert.rejects(cliente.emitir(await dps()), (e: unknown) => e instanceof ErroSefin && /não contém a DPS enviada/.test(e.message));
 });
 
+test('Id ou DPS escondidos (comentário, CDATA, atributo, outro elemento) não enganam a conferência', async () => {
+  // Nota de outra DPS, com o Id trocado para a chave da resposta.
+  const outra = (await cliente.emitir(await dps())).nfseXml;
+  const comChave = (r: { chaveAcesso: string }) => outra.replace(/Id="NFS[0-9A-Z]{50}"/, `Id="NFS${r.chaveAcesso}"`);
+  const dpsDe = (x: string) => x.slice(x.indexOf('<DPS'), x.indexOf('</DPS>') + '</DPS>'.length);
+  const ataques: [string, (r: { chaveAcesso: string; xml: string }) => string][] = [
+    ['DPS enviada num comentário, antes da DPS de verdade', (r) => comChave(r).replace('<DPS', `<!--${dpsDe(r.xml)}--><DPS`)],
+    ['DPS enviada num CDATA', (r) => comChave(r).replace('<DPS', `<x><![CDATA[${dpsDe(r.xml)}]]></x><DPS`)],
+    ['Id certo num comentário antes da raiz', (r) => outra.replace('<NFSe ', `<!--<NFSe><infNFSe Id="NFS${r.chaveAcesso}">--><NFSe `)],
+    ['Id certo num atributo data-Id', (r) => outra.replace('<infNFSe Id=', `<infNFSe data-Id="NFS${r.chaveAcesso}" Id=`)],
+    ['Id certo noutro elemento', (r) => r.xml.replace(/<infNFSe Id="NFS[0-9A-Z]{50}">/, `<infNFSe><outro Id="NFS${r.chaveAcesso}"/>`)],
+    ['segunda infDPS', (r) => r.xml.replace('</infNFSe>', `${dpsDe(outra)}</infNFSe>`)],
+  ];
+  for (const [nome, ataque] of ataques) {
+    sim.adulterar = (r) => ({ ...r, xml: ataque(r) });
+    await assert.rejects(cliente.emitir(await dps()), (e: unknown) => e instanceof ErroSefin && e.tem('divergencia'), nome);
+  }
+});
+
 test('a conferência tolera a reserialização do bloco Signature feita pela SEFIN', async () => {
   // A SEFIN real devolve <CanonicalizationMethod ... /> autofechado e sem espaço entre tags.
   sim.adulterar = (r) => ({ ...r, xml: r.xml.replace(/<(CanonicalizationMethod|SignatureMethod|Transform|DigestMethod)( [^>]*)><\/\1>/g, '<$1$2 />') });

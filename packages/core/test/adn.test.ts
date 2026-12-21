@@ -169,6 +169,18 @@ test('XML que não traz a chave dos metadados é recusado (NFS-e, evento e event
   await assert.rejects(adn.distribuir(6), /NSU 8.*não traz a chave/);
   sim.loteForcado = [{ ...nfse!, NSU: 9, ChaveAcesso: 'x' }];
   await assert.rejects(adn.distribuir(6), /NSU 9/);
+  // A chave certa escondida (comentário, data-Id) numa nota de outra chave.
+  const xmlOutra = sim.distribuidos[2]!.ArquivoXml;
+  const { compactar: gz, descompactar: gunzip } = await import('../src/sefin/index.ts');
+  const outraXml = gunzip(xmlOutra);
+  const chave = nfse!.ChaveAcesso;
+  for (const xml of [
+    outraXml.replace('<NFSe ', `<!--<NFSe><infNFSe Id="NFS${chave}">--><NFSe `),
+    outraXml.replace('<infNFSe Id=', `<infNFSe data-Id="NFS${chave}" Id=`),
+  ]) {
+    sim.loteForcado = [{ ...nfse!, NSU: 10, ArquivoXml: gz(xml) }];
+    await assert.rejects(adn.distribuir(6), /NSU 10.*não traz a chave/);
+  }
   // Documento coerente, mas de outra chave que não a consultada.
   sim.loteForcado = [sim.distribuidos[2]!];
   await assert.rejects(adn.eventosDaNfse(notas[0]!.chaveAcesso), /outra chave/);

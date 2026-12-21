@@ -6,6 +6,7 @@
 import { setTimeout as esperar } from 'node:timers/promises';
 import { campo, ErroComunicacao, ErroSefin, mensagens, texto, type MensagemSefin } from '../sefin/erros.ts';
 import { criarTransporte, descompactar, type RespostaHttp } from '../sefin/http.ts';
+import { chaveDoId, marcacaoSimples } from '../xml/id.ts';
 
 export type Ambiente = 'producao' | 'producaoRestrita';
 
@@ -136,10 +137,10 @@ export interface ServicoMunicipal {
 }
 
 const CHAVE = /^[0-9]{9}[0-9A-Z]{14}[0-9]{22}[0-9A-Z]{4}[0-9]$/;
-// Id do documento no XML, como no real: <infNFSe Id="NFS{chave}"> e
-// <infEvento Id="EVT{chave}{tipo}{seq}">. Lidos com regex fixa e comparados como texto.
-const ID_NFSE = /<infNFSe\b[^>]*?\bId="NFS([0-9A-Z]{50})"/;
-const ID_EVENTO = /<infEvento\b[^>]*?\bId="EVT([0-9A-Z]{50})[0-9]{6,9}"/;
+// Id do documento no XML, como no real: <NFSe><infNFSe Id="NFS{chave}"> e
+// <evento><infEvento Id="EVT{chave}{tipo (6)}{seq (3)}">, lidos pela estrutura.
+const chaveNoXml = (tipo: string, xml: string): string | undefined =>
+  tipo === 'NFSE' ? chaveDoId(xml, 'NFSe', 'infNFSe', 'NFS') : chaveDoId(xml, 'evento', 'infEvento', 'EVT', 9);
 
 /**
  * Um documento do lote. XML ilegível ou de outra chave é erro (com o NSU),
@@ -160,8 +161,7 @@ function documento(d: Record<string, unknown>): DocumentoDistribuido {
   }
   const chaveAcesso = texto(d, 'ChaveAcesso') ?? '';
   const tipo = texto(d, 'TipoDocumento') ?? '';
-  const id = tipo === 'NFSE' ? ID_NFSE : tipo === 'EVENTO' ? ID_EVENTO : undefined;
-  if (id && (!CHAVE.test(chaveAcesso) || id.exec(xml)?.[1] !== chaveAcesso))
+  if ((tipo === 'NFSE' || tipo === 'EVENTO') && (!CHAVE.test(chaveAcesso) || !marcacaoSimples(xml) || chaveNoXml(tipo, xml) !== chaveAcesso))
     throw new Error(`documento NSU ${nsu} do ADN: o XML (${tipo}) não traz a chave de acesso informada nos metadados`);
   const doc: DocumentoDistribuido = { nsu, chaveAcesso, tipo, xml };
   const tipoEvento = texto(d, 'TipoEvento');

@@ -4,6 +4,7 @@
 import { setTimeout as esperar } from 'node:timers/promises';
 import { campo, ErroComunicacao, ErroSefin, mensagens, texto, type MensagemSefin } from './erros.ts';
 import { compactar, criarTransporte, descompactar, type RespostaHttp, type Transporte } from './http.ts';
+import { chaveDoId, marcacaoSimples, ocorrencias } from '../xml/id.ts';
 
 export { ErroComunicacao, ErroSefin, type MensagemSefin } from './erros.ts';
 export { compactar, descompactar } from './http.ts';
@@ -132,15 +133,16 @@ function identidadeDps(xml: string): { inf: string; assinatura: string } | undef
   return { inf: dps.slice(a, b + '</infDPS>'.length), assinatura: sig.replace(/\s+/g, '') };
 }
 
-const ID_NFSE = /<infNFSe\b[^>]*?\bId="NFS([0-9A-Z]{50})"/;
-
 /**
  * Confere que a NFS-e é desta chave e foi gerada a partir desta DPS. Não é
  * prova criptográfica de que a SEFIN emitiu a nota (isso exige verificar a
  * assinatura da própria NFS-e): protege contra resposta trocada ou corrompida.
  */
 function divergencia(nfseXml: string, chaveAcesso: string, dpsXml: string): 'chave' | 'dps' | undefined {
-  if (!CHAVE.test(chaveAcesso) || ID_NFSE.exec(nfseXml)?.[1] !== chaveAcesso) return 'chave';
+  // Lida pela estrutura (raiz NFSe, primeiro filho infNFSe) e sem comentário,
+  // CDATA ou PI: um Id ou um infDPS escondido não engana a comparação.
+  if (!CHAVE.test(chaveAcesso) || !marcacaoSimples(nfseXml) || chaveDoId(nfseXml, 'NFSe', 'infNFSe', 'NFS') !== chaveAcesso) return 'chave';
+  if (ocorrencias(nfseXml, 'infDPS') !== 1) return 'dps';
   const nossa = identidadeDps(dpsXml);
   const deles = identidadeDps(nfseXml);
   if (!nossa || !deles || nossa.inf !== deles.inf || nossa.assinatura !== deles.assinatura) return 'dps';
