@@ -81,6 +81,14 @@ test('explicarErros tira o documento da operação do ErroSefin', async () => {
   assert.deepEqual((await explicarErros(emissao))[0]!.info?.campos, ['infDPS.IBSCBS']);
 });
 
+test('campos que mudam entre leiautes: variante pela versão', async () => {
+  const v101 = await explicarErro('E0435', { documento: 'dps', versao: '1.01' });
+  const v102 = await explicarErro('E0435', { documento: 'dps', versao: '1.02' });
+  assert.deepEqual(v101!.versoes, ['1.01']);
+  assert.deepEqual(v102!.versoes, ['1.02']);
+  assert.notDeepEqual(v101!.campos, v102!.campos);
+});
+
 test('mensagem da versão pedida quando difere entre leiautes', async () => {
   const cat = JSON.parse(brotliDecompressSync(Buffer.from(dados, 'base64')).toString('utf8')) as Record<string, [string, string | 0][]>;
   const [codigo, vs] = Object.entries(cat).find(([, vs]) => vs.length === 1 && vs[0]![1])!;

@@ -155,7 +155,17 @@ for (const codigo of [...porCodigo.keys()].sort()) {
   const docs = [...new Set(ocs.map((o) => o.documento))].sort(
     (x, y) => ocs.filter((o) => o.documento === y).length - ocs.filter((o) => o.documento === x).length || (x < y ? -1 : 1),
   );
-  catalogo[codigo] = docs.map((d) => variante(codigo, ocs.filter((o) => o.documento === d), d));
+  catalogo[codigo] = docs.flatMap((d) => {
+    const doDoc = ocs.filter((o) => o.documento === d);
+    const junto = variante(codigo, doDoc, d);
+    const v102 = doDoc.filter((o) => o.versao === '1.02');
+    const v101 = doDoc.filter((o) => o.versao === '1.01');
+    if (!v102.length || !v101.length) return [junto];
+    // Campos diferentes entre os leiautes: uma variante por versão (a 1.02 primeiro).
+    const a = variante(codigo, v102, d);
+    const b = variante(codigo, v101, d);
+    return a.slice(5).join() === b.slice(5).join() ? [junto] : [a, b];
+  });
 }
 
 for (const [codigo, o] of Object.entries(OBSERVADOS)) {
@@ -203,7 +213,7 @@ const multiplos = codigos.filter((c) => ordenado[c]!.length > 1);
 console.log(
   `catálogo: ${codigos.length} códigos (só 1.01: ${so101}, só 1.02: ${so102}, observados: ${Object.keys(OBSERVADOS).length}, ` +
     `mensagem diferente entre versões: ${codigos.filter((c) => ordenado[c]!.some((e) => e[1])).length}, ` +
-    `em mais de um documento: ${multiplos.length}); ${json.length} bytes -> ${comprimido.length} em base64`,
+    `com mais de uma variante (documento ou versão): ${multiplos.length}); ${json.length} bytes -> ${comprimido.length} em base64`,
 );
 
 function documentacao(): string {
