@@ -6,7 +6,7 @@
 
 - `packages/core/src/cert/`: leitor ASN.1 (DER e BER indefinido), PKCS#12 completo sobre `node:crypto`, RC2 em TS carregado sob demanda, extração de CNPJ/CPF do otherName ICP-Brasil.
 - `scripts/gen-fixtures.sh`: CA falsa + e-CNPJ de teste com os campos ICP-Brasil, exportado em 15 variações de `.pfx`.
-- 30 testes passando (`pnpm test`); typecheck estrito limpo.
+- 31 testes passando (`pnpm test`); typecheck estrito limpo.
 
 | Variação | Cifra dos certificados | Cifra da chave | MAC |
 |---|---|---|---|
@@ -32,10 +32,28 @@ Mesmo Mac (Node 24.21), mesmo `.pfx`, 200 leituras seguidas, 3 rodadas (mediana)
 | ambos | tempo de `import` | **~2,5 ms** | ~9,5 ms | ~3,8× |
 | ambos | tamanho em disco | **60 KB** (`dist/cert`, com `.d.ts`) | 1,8 MB | 30× |
 
+### Com um certificado A1 real
+
+e-CNPJ A1 recente, de uma AC da ICP-Brasil, sem cadeia no arquivo. Mesmo método, 200 leituras, mediana de 3 rodadas:
+
+| Métrica | nfse-lite | node-forge | Diferença |
+|---|---|---|---|
+| tempo por leitura | **1,73 ms** | 3,97 ms | **2,3× mais rápido** |
+| RSS a mais depois de 200 leituras | **6,5 MB** | 39,7 MB | **6,1× menos** |
+| RSS total do processo | **64 MB** | 102 MB | |
+
+**Esse certificado, emitido em 2026, usa RC2-40** nos certificados e 3DES na chave, com MAC SHA-1 de 1.024 iterações. O Node sozinho não o abre: `tls.createSecureContext({ pfx })` falha com `ERR_CRYPTO_UNSUPPORTED_OPERATION: Unsupported PKCS12 PFX data`. É por isso que os SDKs dependem do node-forge, e por isso o nosso RC2 em TS é necessário, não um detalhe.
+
+Outras observações do certificado real:
+
+- O CPF do responsável fica no otherName `2.16.76.1.3.4` (e-CNPJ), não no `2.16.76.1.3.1` (e-CPF). O leitor agora expõe os dois separados: `cpf` e `cpfResponsavel`.
+- O arquivo **não traz a cadeia**. A intermediária está no AIA. Ainda falta verificar se o mTLS da SEFIN exige que o cliente a envie.
+
 Ressalvas: é um micro-benchmark de uma peça só, numa máquina, e não o SDK inteiro. O benchmark oficial (seção 9 do plano) roda os SDKs completos, isolados, no CI.
 
 ## Falta na S0
 
-1. Testar o leitor com o certificado real da Codinova (só imprimindo dados públicos).
-2. Montar uma DPS v1.02 mínima, assinar (XMLDSig enveloped, RSA-SHA256, C14N) e enviar à produção restrita.
-3. Baseline de memória e cold start dos SDKs concorrentes completos.
+1. ~~Testar o leitor com o certificado real~~ feito: abre, 2,3× mais rápido que o node-forge.
+2. Verificar se o mTLS da SEFIN aceita o certificado sem a cadeia intermediária.
+3. Montar uma DPS v1.02 mínima, assinar (XMLDSig enveloped, RSA-SHA256, C14N) e enviar à produção restrita.
+4. Baseline de memória e cold start dos SDKs concorrentes completos.

@@ -14,7 +14,7 @@ before(() => {
   }
 });
 
-function manifest(): { senha: string; senhaUtf8: string; cnpj: string; cpf: string; fingerprint256: string } {
+function manifest(): { senha: string; senhaUtf8: string; cnpj: string; cpfResponsavel: string; ecpfCpf: string; fingerprint256: string } {
   return JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
 }
 
@@ -38,7 +38,8 @@ for (const arquivo of arquivos) {
     const cert = await carregarCertificado({ arquivo: join(dir, arquivo), senha: senhaDe(arquivo) });
     assert.equal(cert.certificado.fingerprint256, m.fingerprint256);
     assert.equal(cert.cnpj, m.cnpj);
-    assert.equal(cert.cpf, m.cpf);
+    assert.equal(cert.cpfResponsavel, m.cpfResponsavel);
+    assert.equal(cert.cpf, undefined);
     assert.equal(cert.cadeia.length, arquivo === 'sem-cadeia.pfx' ? 0 : 1);
     assert.ok(cert.diasParaVencer() > 300);
 
@@ -61,6 +62,14 @@ for (const arquivo of arquivos) {
     });
   }
 }
+
+test('e-CPF: lê o CPF do titular e não tem CNPJ', async () => {
+  const m = manifest();
+  const cert = await carregarCertificado({ arquivo: join(dir, 'outros', 'ecpf.pfx'), senha: m.senha });
+  assert.equal(cert.cpf, m.ecpfCpf);
+  assert.equal(cert.cnpj, undefined);
+  assert.equal(cert.cpfResponsavel, undefined);
+});
 
 test('recusa arquivo que não é PKCS#12', async () => {
   await assert.rejects(

@@ -16,6 +16,8 @@ Primeira medição, só da leitura do certificado A1, contra o node-forge ([deta
 | Memória a mais após 200 leituras | ~11 MB | ~74 MB |
 | Tamanho em disco | 60 KB | 1,8 MB |
 
+Com um e-CNPJ real emitido em 2026, que usa RC2-40 e que o Node sozinho não consegue abrir: 1,73 ms contra 3,97 ms, e 6,5 MB contra 39,7 MB de memória a mais.
+
 ## Desenvolvimento
 
 Requer Node 22+, pnpm e OpenSSL 3 (para gerar os certificados falsos dos testes).

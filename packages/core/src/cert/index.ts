@@ -12,8 +12,10 @@ export interface CertificadoA1 {
   readonly cadeia: readonly X509Certificate[];
   /** CNPJ do titular (otherName 2.16.76.1.3.3), quando e-CNPJ. */
   readonly cnpj: string | undefined;
-  /** CPF do titular ou do responsável (otherName 2.16.76.1.3.1). */
+  /** CPF do titular, quando e-CPF (otherName 2.16.76.1.3.1). */
   readonly cpf: string | undefined;
+  /** CPF do responsável pela empresa, quando e-CNPJ (otherName 2.16.76.1.3.4). */
+  readonly cpfResponsavel: string | undefined;
   readonly validoDe: Date;
   readonly validoAte: Date;
   /** Dias até vencer, arredondado para baixo (negativo se vencido). */
@@ -40,6 +42,7 @@ export async function carregarCertificado(origem: OrigemCertificado): Promise<Ce
     cadeia: chain,
     cnpj: ids.cnpj,
     cpf: ids.cpf,
+    cpfResponsavel: ids.cpfResponsavel,
     validoDe,
     validoAte,
     diasParaVencer: (agora = new Date()) => Math.floor((validoAte.getTime() - agora.getTime()) / 86_400_000),

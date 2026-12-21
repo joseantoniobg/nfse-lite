@@ -17,7 +17,7 @@ console.log({
   titular: cert.certificado.subject.split('\n').find((l) => l.startsWith('CN=')),
   emissor: cert.certificado.issuer.split('\n').find((l) => l.startsWith('CN=')),
   cnpj: cert.cnpj,
-  cpfResponsavel: cert.cpf ? `${cert.cpf.slice(0, 3)}.***.***-${cert.cpf.slice(9)}` : undefined,
+  cpfResponsavel: cert.cpfResponsavel ? `***.${cert.cpfResponsavel.slice(3, 6)}.***-**` : undefined,
   validoAte: cert.validoAte.toISOString().slice(0, 10),
   diasParaVencer: cert.diasParaVencer(),
   tipoChave: `${cert.chavePrivada.asymmetricKeyType} ${cert.chavePrivada.asymmetricKeyDetails?.modulusLength} bits`,
