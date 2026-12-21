@@ -21,9 +21,10 @@ try {
   const nota = await sefin.emitir(await gerarDps('1.02', infDPS, { certificado }));
   console.log(nota.chaveAcesso);
 } catch (e) {
-  // Cada rejeição com a regra oficial e o campo envolvido (ex.: infDPS.toma.CNPJ).
-  if (e instanceof ErroSefin) console.table(await explicarErros(e));
-  else throw e;
+  if (!(e instanceof ErroSefin)) throw e;
+  // Cada rejeição com a mensagem oficial do catálogo e o campo envolvido (ex.: infDPS.toma.CNPJ).
+  // O texto da resposta (descricao/complemento) pode trazer dados da nota: cuidado ao gravar em log.
+  for (const m of await explicarErros(e)) console.error(m.codigo, m.info?.campos.join(', '), m.info?.mensagem);
 }
 ```
 

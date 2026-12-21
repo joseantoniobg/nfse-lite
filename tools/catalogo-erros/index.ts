@@ -116,19 +116,21 @@ function preferida(textos: string[]): string {
   return [...cont].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0]?.[0] ?? '';
 }
 
-// Descritor compacto: [mensagem 1.02, mensagem 1.01 se diferente (ou 0), regra se acrescenta algo (ou 0), versões (1 = 1.01, 2 = 1.02), documento, campos...]
+// Descritor compacto. Cada código tem uma variante por documento (o mesmo
+// código pode ter significados diferentes na DPS e no pedido de evento):
+// [mensagem 1.02, mensagem 1.01 se diferente (ou 0), regra se acrescenta algo (ou 0),
+//  versões (bit 1 = 1.01, bit 2 = 1.02), documento, campos...]
 type Entrada = [string, string | 0, string | 0, number, Documento, ...string[]];
-const catalogo: Record<string, Entrada> = {};
+const catalogo: Record<string, Entrada[]> = {};
 const corrigidos = new Set<string>();
 const naoResolvidos = new Set<string>();
-for (const codigo of [...porCodigo.keys()].sort()) {
-  const ocs = porCodigo.get(codigo)!;
+
+function variante(codigo: string, ocs: Ocorrencia[], documento: Documento): Entrada {
   const m102 = preferida(ocs.filter((o) => o.versao === '1.02').map((o) => o.mensagem));
   const m101 = preferida(ocs.filter((o) => o.versao === '1.01').map((o) => o.mensagem));
   const mensagem = m102 || m101;
   const regra = preferida(ocs.filter((o) => o.versao === (m102 ? '1.02' : '1.01')).map((o) => o.regra));
   const versoes = (ocs.some((o) => o.versao === '1.01') ? 1 : 0) | (ocs.some((o) => o.versao === '1.02') ? 2 : 0);
-  const documento = preferida(ocs.map((o) => o.documento)) as Documento;
   const campos = [
     ...new Set(
       ocs
@@ -144,13 +146,22 @@ for (const codigo of [...porCodigo.keys()].sort()) {
     ),
   ].sort();
   const regraUtil = regra && regra !== mensagem && !mensagem.includes(regra) ? regra : 0;
-  catalogo[codigo] = [mensagem, m101 && m102 && m101 !== m102 ? m101 : 0, regraUtil, versoes, documento, ...campos];
+  return [mensagem, m101 && m102 && m101 !== m102 ? m101 : 0, regraUtil, versoes, documento, ...campos];
+}
+
+for (const codigo of [...porCodigo.keys()].sort()) {
+  const ocs = porCodigo.get(codigo)!;
+  // Variantes por documento, a mais frequente primeiro.
+  const docs = [...new Set(ocs.map((o) => o.documento))].sort(
+    (x, y) => ocs.filter((o) => o.documento === y).length - ocs.filter((o) => o.documento === x).length || (x < y ? -1 : 1),
+  );
+  catalogo[codigo] = docs.map((d) => variante(codigo, ocs.filter((o) => o.documento === d), d));
 }
 
 for (const [codigo, o] of Object.entries(OBSERVADOS)) {
   if (catalogo[codigo]) throw new Error(`${codigo} já está nos anexos: tire de observados.ts`);
   // versões = 0: não documentado nos anexos (observado na API real).
-  catalogo[codigo] = [o.mensagem, 0, o.regra, 0, 'recepcao', ...o.campos];
+  catalogo[codigo] = [[o.mensagem, 0, o.regra, 0, 'recepcao', ...o.campos]];
 }
 const ordenado = Object.fromEntries(Object.entries(catalogo).sort(([a], [b]) => (a < b ? -1 : 1)));
 const codigos = Object.keys(ordenado);
@@ -174,8 +185,8 @@ const comprimido = brotliCompressSync(Buffer.from(json), {
 mkdirSync(saida, { recursive: true });
 writeFileSync(
   arqCatalogo,
-  `${aviso}// JSON comprimido (Brotli, base64) de Record<código, [mensagem, mensagem na 1.01 (0 = igual),\n` +
-    `// regra (0 = igual à mensagem), versões (bit 1 = 1.01, bit 2 = 1.02, 0 = só observado), documento, ...campos]>.\n` +
+  `${aviso}// JSON comprimido (Brotli, base64) de Record<código, variantes por documento: [mensagem, mensagem na 1.01\n` +
+    `// (0 = igual), regra (0 = igual à mensagem), versões (bit 1 = 1.01, bit 2 = 1.02, 0 = só observado), documento, ...campos][]>.\n` +
     `// Versão legível: docs/erros.md.\nexport const dados = '${comprimido}';\n`,
 );
 writeFileSync(join(saida, 'codigos.ts'), tipos);
@@ -185,11 +196,14 @@ console.log(`caminhos corrigidos contra o leiaute (${corrigidos.size}):`);
 for (const c of [...corrigidos].sort()) console.log(`  ${c}`);
 console.log(`caminhos que não existem em nenhum leiaute, mantidos como na planilha (${naoResolvidos.size}):`);
 for (const c of [...naoResolvidos].sort()) console.log(`  ${c}`);
-const so101 = codigos.filter((c) => ordenado[c]![3] === 1).length;
-const so102 = codigos.filter((c) => ordenado[c]![3] === 2).length;
+const bits = (c: string) => ordenado[c]!.reduce((v, e) => v | e[3], 0);
+const so101 = codigos.filter((c) => bits(c) === 1).length;
+const so102 = codigos.filter((c) => bits(c) === 2).length;
+const multiplos = codigos.filter((c) => ordenado[c]!.length > 1);
 console.log(
   `catálogo: ${codigos.length} códigos (só 1.01: ${so101}, só 1.02: ${so102}, observados: ${Object.keys(OBSERVADOS).length}, ` +
-    `mensagem diferente entre versões: ${codigos.filter((c) => ordenado[c]![1]).length}); ${json.length} bytes -> ${comprimido.length} em base64`,
+    `mensagem diferente entre versões: ${codigos.filter((c) => ordenado[c]!.some((e) => e[1])).length}, ` +
+    `em mais de um documento: ${multiplos.length}); ${json.length} bytes -> ${comprimido.length} em base64`,
 );
 
 function documentacao(): string {
@@ -203,10 +217,10 @@ function documentacao(): string {
     'Os campos usam o mesmo caminho dos erros de validação (`infDPS.toma.CNPJ`). ' +
     'A SEFIN pode devolver um código documentado só numa versão do leiaute (ex.: E0187 aparece só na 1.01, mas volta também para DPS 1.02).\n';
   for (const doc of ['recepcao', 'dps', 'evento'] as const) {
-    const lista = codigos.filter((c) => ordenado[c]![4] === doc);
+    const lista = codigos.flatMap((c) => ordenado[c]!.filter((e) => e[4] === doc).map((e) => [c, e] as const));
     md += `\n## ${nomes[doc]} (${lista.length})\n\n| Código | Mensagem | Regra | Campos | Versões |\n|---|---|---|---|---|\n`;
-    for (const c of lista) {
-      const [m, m101, regra, v, , ...campos] = ordenado[c]!;
+    for (const [c, e] of lista) {
+      const [m, m101, regra, v, , ...campos] = e;
       md += `| ${c} | ${esc(m)}${m101 ? `<br>_1.01:_ ${esc(m101)}` : ''} | ${regra ? esc(regra) : ''} | ${campos.map((x) => '`' + x + '`').join(' ')} | ${versoes(v)} |\n`;
     }
   }

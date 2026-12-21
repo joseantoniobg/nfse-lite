@@ -12,7 +12,7 @@ export type { CodigoErro };
 
 export interface InfoErro {
   codigo: string;
-  /** Mensagem oficial (do leiaute 1.02 quando existe nele). */
+  /** Mensagem oficial (do leiaute pedido no contexto; por padrão, a da 1.02 quando existe nela). */
   mensagem: string;
   /** Mensagem do leiaute 1.01, quando difere. */
   mensagem101?: string;
@@ -24,20 +24,30 @@ export interface InfoErro {
   documento: 'recepcao' | 'dps' | 'evento';
   /** Leiautes cujos anexos documentam o código. Vazio: só observado na API real. */
   versoes: ('1.01' | '1.02')[];
+  /** O mesmo código com outro significado em outro documento (ex.: DPS e evento). */
+  outras?: InfoErro[];
 }
 
 type Entrada = [string, string | 0, string | 0, number, InfoErro['documento'], ...string[]];
-let catalogo: Promise<Record<string, Entrada>> | undefined;
+let catalogo: Promise<Record<string, Entrada[]>> | undefined;
 
-function carregar(): Promise<Record<string, Entrada>> {
+function carregar(): Promise<Record<string, Entrada[]>> {
   catalogo ??= import('./generated/catalogo.ts').then(
-    (m) => JSON.parse(brotliDecompressSync(Buffer.from(m.dados, 'base64')).toString('utf8')) as Record<string, Entrada>,
+    (m) => JSON.parse(brotliDecompressSync(Buffer.from(m.dados, 'base64')).toString('utf8')) as Record<string, Entrada[]>,
   );
   return catalogo;
 }
 
-function info(codigo: string, e: Entrada): InfoErro {
-  const [mensagem, m101, regra, v, documento, ...campos] = e;
+export interface Contexto {
+  /** Onde o erro veio: "dps" (emissão), "evento" (registro de evento) ou "recepcao". */
+  documento?: InfoErro['documento'];
+  /** Leiaute enviado: escolhe a mensagem e a variante dessa versão quando existem. */
+  versao?: '1.01' | '1.02';
+}
+
+function info(codigo: string, e: Entrada, versao: Contexto['versao']): InfoErro {
+  const [m102, m101, regra, v, documento, ...campos] = e;
+  const mensagem = versao === '1.01' && m101 ? m101 : m102;
   const r: InfoErro = { codigo, mensagem, campos, documento, versoes: [] };
   if (v & 1) r.versoes.push('1.01');
   if (v & 2) r.versoes.push('1.02');
@@ -46,25 +56,55 @@ function info(codigo: string, e: Entrada): InfoErro {
   return r;
 }
 
-/** O que significa um código da SEFIN (ex.: "E0014"), ou undefined se não for conhecido. */
-export async function explicarErro(codigo: CodigoErro | (string & {})): Promise<InfoErro | undefined> {
-  const c = codigo.trim().toUpperCase();
-  const cat = await carregar();
-  return Object.hasOwn(cat, c) ? info(c, cat[c]!) : undefined;
+function escolher(codigo: string, variantes: Entrada[], ctx: Contexto): InfoErro {
+  const bitVersao = ctx.versao === '1.01' ? 1 : ctx.versao === '1.02' ? 2 : 0;
+  // Ordem de preferência: documento e versão; documento; a variante principal.
+  const e =
+    variantes.find((x) => (!ctx.documento || x[4] === ctx.documento) && (!bitVersao || x[3] & bitVersao)) ??
+    variantes.find((x) => !ctx.documento || x[4] === ctx.documento) ??
+    variantes[0]!;
+  const r = info(codigo, e, ctx.versao);
+  const outras = variantes.filter((x) => x !== e).map((x) => info(codigo, x, ctx.versao));
+  if (outras.length) r.outras = outras;
+  return r;
 }
 
 /**
- * Acrescenta o catálogo a cada mensagem de uma rejeição (`ErroSefin.erros`
- * ou a lista de alertas de uma emissão).
+ * O que significa um código da SEFIN (ex.: "E0014"), ou undefined se não for
+ * conhecido. Alguns códigos significam coisas diferentes na DPS e nos eventos:
+ * informe o contexto para receber a variante certa (as demais vêm em `outras`).
+ */
+export async function explicarErro(codigo: CodigoErro | (string & {}), contexto: Contexto = {}): Promise<InfoErro | undefined> {
+  const c = codigo.trim().toUpperCase();
+  const cat = await carregar();
+  return Object.hasOwn(cat, c) ? escolher(c, cat[c]!, contexto) : undefined;
+}
+
+/** Documento de cada operação do cliente SEFIN (ErroSefin.operacao). */
+const DOCUMENTO_DA_OPERACAO: Record<string, InfoErro['documento']> = {
+  emissão: 'dps',
+  'consulta da DPS': 'dps',
+  'consulta da NFS-e': 'dps',
+  'registro de evento': 'evento',
+  'consulta de evento': 'evento',
+};
+
+/**
+ * Acrescenta o catálogo a cada mensagem de uma rejeição. Com um `ErroSefin`,
+ * o documento vem da operação que falhou (emissão ou evento).
  */
 export async function explicarErros(
-  erro: { erros: readonly MensagemSefin[] } | readonly MensagemSefin[],
+  erro: { erros: readonly MensagemSefin[]; operacao?: string } | readonly MensagemSefin[],
+  contexto: Contexto = {},
 ): Promise<(MensagemSefin & { info?: InfoErro })[]> {
   const lista = 'erros' in erro ? erro.erros : erro;
+  const operacao = 'erros' in erro ? erro.operacao : undefined;
+  const documento = operacao ? DOCUMENTO_DA_OPERACAO[operacao] : undefined;
+  const ctx: Contexto = documento && !contexto.documento ? { ...contexto, documento } : contexto;
   const cat = await carregar();
   return lista.map((m) => {
     const c = m.codigo?.trim().toUpperCase();
-    return c && Object.hasOwn(cat, c) ? { ...m, info: info(c, cat[c]!) } : { ...m };
+    return c && Object.hasOwn(cat, c) ? { ...m, info: escolher(c, cat[c]!, ctx) } : { ...m };
   });
 }
 
