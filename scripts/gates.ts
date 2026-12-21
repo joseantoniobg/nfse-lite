@@ -11,7 +11,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { carregarCertificado } from '../packages/core/src/cert/index.ts';
 
@@ -59,11 +59,23 @@ try {
   const catalogo = todos.filter(ehCatalogo).reduce((s, f) => s + statSync(f).size, 0);
   const js = todos.filter((f) => !ehCatalogo(f));
   const runtime = js.reduce((s, f) => s + statSync(f).size, 0);
-  // Caminho de emissão: tudo menos o outro leiaute e o catálogo de erros (os dois sob demanda).
-  const emissao = js.filter((f) => !/v1_01\.schema\.js$/.test(f));
+  // Caminho de emissão: o que cert, dps e sefin alcançam por import (estático ou
+  // dinâmico), menos o outro leiaute e o catálogo de erros, os dois sob demanda.
+  // Módulos fora da emissão (adn, erros) não contam.
+  const foraDaEmissao = (f: string) => /v1_01\.schema\.js$/.test(f) || ehCatalogo(f);
+  const alcancados = new Set<string>();
+  const fila = ['cert', 'dps', 'sefin'].map((m) => join(out, m, 'index.js'));
+  for (let f = fila.pop(); f; f = fila.pop()) {
+    if (alcancados.has(f) || foraDaEmissao(f)) continue;
+    if (!existsSync(f)) throw new Error(`módulo do caminho de emissão não encontrado: ${relative(out, f)}`);
+    alcancados.add(f);
+    for (const m of readFileSync(f, 'utf8').matchAll(/(?:^|[^.\w])(?:import|export)\s[^'"]*?from\s*['"](\.[^'"]+)['"]|import\(\s*['"](\.[^'"]+)['"]\s*\)/g))
+      fila.push(join(dirname(f), (m[1] ?? m[2])!));
+  }
+  const emissao = js.filter((f) => alcancados.has(f));
   const gz = gzipSync(Buffer.concat(emissao.map((f) => readFileSync(f)))).length;
   const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
-  (gz <= ORCAMENTO_EMISSAO_GZ ? ok : bloqueia)(`caminho de emissão ${kb(gz)} gzip (orçamento ${kb(ORCAMENTO_EMISSAO_GZ)})`);
+  (gz <= ORCAMENTO_EMISSAO_GZ ? ok : bloqueia)(`caminho de emissão ${kb(gz)} gzip, ${emissao.length} módulos (orçamento ${kb(ORCAMENTO_EMISSAO_GZ)})`);
   (runtime <= ORCAMENTO_RUNTIME_JS ? ok : bloqueia)(`JS de runtime ${kb(runtime)} (orçamento ${kb(ORCAMENTO_RUNTIME_JS)})`);
   (catalogo > 0 && catalogo <= ORCAMENTO_CATALOGO ? ok : bloqueia)(`catálogo de erros ${kb(catalogo)}, sob demanda (orçamento ${kb(ORCAMENTO_CATALOGO)})`);
 } catch (e) {

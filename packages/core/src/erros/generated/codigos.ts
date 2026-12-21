@@ -1,6 +1,6 @@
-// Gerado por tools/catalogo-erros a partir de spec/anexos (planilhas oficiais). Não edite.
+// Gerado por tools/catalogo-erros a partir de spec/anexos (planilhas oficiais) e do Swagger do ADN. Não edite.
 
-/** Códigos de erro da NFS-e Nacional: os 601 dos anexos e os observados na API real. */
+/** Códigos de erro da NFS-e Nacional: os 616 dos anexos, do Swagger do ADN e os observados na API real. */
 export type CodigoErro =
   | 'E0001'
   | 'E0004'
@@ -601,5 +601,20 @@ export type CodigoErro =
   | 'E2026'
   | 'E2029'
   | 'E2032'
+  | 'E2210'
+  | 'E2211'
+  | 'E2212'
+  | 'E2213'
+  | 'E2214'
+  | 'E2220'
+  | 'E2230'
+  | 'E2240'
+  | 'E2241'
+  | 'E2243'
+  | 'E2244'
+  | 'E2245'
+  | 'E2246'
+  | 'E2247'
   | 'E2400'
+  | 'E999'
   | 'E9996';

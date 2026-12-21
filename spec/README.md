@@ -15,5 +15,8 @@ Baixados em 21/12/2026 da [documentação atual](https://www.gov.br/nfse/pt-br/b
 | `openapi/sefin-v1.01.json` | `https://sefin.nfse.gov.br/SefinNacional/swagger/docs/v1` (exige mTLS) | `301f613eae174aff` | referência |
 | `openapi/sefin-v1.02.json` | `https://sefin.nfse.gov.br/v2/swagger/docs/v1` (exige mTLS) | `324155840c36d008` | referência |
 | `openapi/sefin-producao-restrita.json` | `https://sefin.producaorestrita.nfse.gov.br/SefinNacional/swagger/docs/v1` (exige mTLS; `/v2` não existe lá) | `b19c56b0afc707a6` | referência |
+| `openapi/adn-contribuintes.json` | `https://adn.nfse.gov.br/contribuintes/swagger/v1/swagger.json` (exige mTLS; o da produção restrita tem os mesmos caminhos e esquemas) | `cf7cc0568e942eaa` | `tools/catalogo-erros` (tabela "Mensagens de erro"), referência |
+| `openapi/adn-parametrizacao.json` | `https://adn.nfse.gov.br/parametrizacao/swagger/v1/swagger.json` (exige mTLS; idêntico ao da produção restrita) | `23354e357734613b` | referência |
+| `openapi/adn-recepcao-v2.json` | `https://adn.nfse.gov.br/v2/adn/swagger/v2/swagger.json` (exige mTLS; recepção de lotes pelos municípios, fora do escopo do SDK) | `35a78d8430c04df3` | referência |
 
-O Swagger difere da API real em vários pontos (veja `docs/sefin.md`). O código segue a API real.
+O Swagger difere da API real em vários pontos (veja `docs/sefin.md` e `docs/adn.md`). O código segue a API real.
