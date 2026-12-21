@@ -7,7 +7,9 @@
  *
  *   node tools/xsd-codegen/index.ts
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { brotliCompressSync, brotliDecompressSync, constants } from 'node:zlib';
+import { isDeepStrictEqual } from 'node:util';
 import { join } from 'node:path';
 import { loadSchema, type Particle, type Schema, type SimpleType } from './xsd.ts';
 import { corrigirPadrao } from './quirks.ts';
@@ -67,7 +69,7 @@ function encodeParticle(p: Particle): unknown {
   return [p.kind === 'sequence' ? 's' : 'c', p.min, p.max, p.items.map(encodeParticle)];
 }
 
-function emitSchema(v: string, schema: Schema): string {
+function emitSchema(v: string, schema: Schema): Record<string, unknown> {
   const { simple, complex } = reachable(schema);
   const s: Record<string, Record<string, unknown>> = {};
   for (const name of [...simple].sort()) {
@@ -101,11 +103,19 @@ function emitSchema(v: string, schema: Schema): string {
     c[name] = d;
   }
   const r = Object.fromEntries(ROOTS.map((n) => [n, schema.elements.get(n)!]));
-  const def = { ns: schema.targetNamespace, versao: v, r, s, c };
+  return { ns: schema.targetNamespace, versao: v, r, s, c };
+}
+
+/** O módulo do descritor: JSON em Brotli e base64 (a versão legível fica no .schema.json ao lado). */
+function emitSchemaModulo(v: string, def: Record<string, unknown>): string {
+  const json = JSON.stringify(def);
+  const dados = brotliCompressSync(Buffer.from(json), {
+    params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: json.length },
+  }).toString('base64');
   return (
-    HEADER(v, 'Descritor de leiaute usado em runtime pelo serializador.') +
-    `import type { SchemaDef } from '../model.ts';\n\n` +
-    `export const schema: SchemaDef = ${JSON.stringify(def)};\n`
+    HEADER(v, `Descritor de leiaute usado em runtime pelo serializador, em JSON comprimido (Brotli, base64).\n// Versão legível: v${v.replace('.', '_')}.schema.json.`) +
+    `import type { SchemaDef } from '../model.ts';\nimport { lerCompacto } from '../compacto.ts';\n\n` +
+    `export const schema: SchemaDef = lerCompacto('${dados}');\n`
   );
 }
 
@@ -201,15 +211,44 @@ function emitTypes(v: string, schema: Schema): string {
   return out;
 }
 
+// --conferir: compara o gerado com o versionado sem escrever. O descritor é
+// comparado descomprimido, porque o Brotli pode sair diferente entre versões do Node.
+const conferir = process.argv.includes('--conferir');
+const divergentes: string[] = [];
 mkdirSync(OUT, { recursive: true });
 for (const v of VERSIONS) {
   const dir = join(ROOT, 'spec', 'xsd', v);
   const files = ROOTS.map((r) => join(dir, `${r}_v${v}.xsd`));
   const schema = loadSchema(files);
   const id = v.replace('.', '_');
-  writeFileSync(join(OUT, `v${id}.schema.ts`), emitSchema(v, schema));
-  writeFileSync(join(OUT, `v${id}.types.ts`), emitTypes(v, schema));
+  const def = emitSchema(v, schema);
+  const legivel = JSON.stringify(def, null, 1) + '\n';
+  const tipos = emitTypes(v, schema);
+  const arq = (ext: string) => join(OUT, `v${id}.${ext}`);
+  if (conferir) {
+    const atual = existsSync(arq('schema.ts')) ? /lerCompacto\('([^']+)'\)/.exec(readFileSync(arq('schema.ts'), 'utf8'))?.[1] : undefined;
+    let okModulo = false;
+    try {
+      okModulo = !!atual && isDeepStrictEqual(JSON.parse(brotliDecompressSync(Buffer.from(atual, 'base64')).toString('utf8')), def);
+    } catch {
+      // dados corrompidos: conta como desatualizado
+    }
+    for (const [nome, ok] of [
+      ['schema.ts', okModulo],
+      ['schema.json', existsSync(arq('schema.json')) && readFileSync(arq('schema.json'), 'utf8') === legivel],
+      ['types.ts', existsSync(arq('types.ts')) && readFileSync(arq('types.ts'), 'utf8') === tipos],
+    ] as const)
+      if (!ok) divergentes.push(`v${id}.${nome}`);
+    continue;
+  }
+  writeFileSync(arq('schema.ts'), emitSchemaModulo(v, def));
+  writeFileSync(arq('schema.json'), legivel);
+  writeFileSync(arq('types.ts'), tipos);
   const { simple, complex } = reachable(schema);
   console.log(`v${v}: ${simple.size} tipos simples, ${complex.size} tipos complexos`);
+}
+if (conferir) {
+  console.log(divergentes.length ? `código gerado DESATUALIZADO: ${divergentes.join(', ')} (rode pnpm codegen)` : 'código gerado do leiaute em dia');
+  process.exit(divergentes.length ? 1 : 0);
 }
 for (const c of correcoes) console.log(`  correção de padrão: ${c}`);
