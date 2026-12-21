@@ -20,9 +20,9 @@ export interface InfoErro {
   regra?: string;
   /** Campos envolvidos, no formato dos erros de validação (ex.: "infDPS.toma.CNPJ"). */
   campos: string[];
-  /** Onde a regra se aplica: recepção (certificado, schema), DPS/NFS-e ou eventos. */
-  documento: 'recepcao' | 'dps' | 'evento';
-  /** Leiautes cujos anexos documentam o código. Vazio: só observado na API real. */
+  /** Onde a regra se aplica: recepção (certificado, schema), DPS/NFS-e, eventos ou distribuição do ADN. */
+  documento: 'recepcao' | 'dps' | 'evento' | 'distribuicao';
+  /** Leiautes cujos anexos documentam o código. Vazio: fora dos anexos (Swagger do ADN ou só observado na API real). */
   versoes: ('1.01' | '1.02')[];
   /** O mesmo código com outro significado em outro documento (ex.: DPS e evento). */
   outras?: InfoErro[];
@@ -80,18 +80,21 @@ export async function explicarErro(codigo: CodigoErro | (string & {}), contexto:
   return Object.hasOwn(cat, c) ? escolher(c, cat[c]!, contexto) : undefined;
 }
 
-/** Documento de cada operação do cliente SEFIN (ErroSefin.operacao). */
+/** Documento de cada operação dos clientes SEFIN e ADN (ErroSefin.operacao). */
 const DOCUMENTO_DA_OPERACAO: Record<string, InfoErro['documento']> = {
   emissão: 'dps',
   'consulta da DPS': 'dps',
   'consulta da NFS-e': 'dps',
   'registro de evento': 'evento',
   'consulta de evento': 'evento',
+  distribuição: 'distribuicao',
+  'consulta do primeiro NSU': 'distribuicao',
+  'consulta de eventos no ADN': 'distribuicao',
 };
 
 /**
  * Acrescenta o catálogo a cada mensagem de uma rejeição. Com um `ErroSefin`,
- * o documento vem da operação que falhou (emissão ou evento).
+ * o documento vem da operação que falhou (emissão, evento ou distribuição).
  */
 export async function explicarErros(
   erro: { erros: readonly MensagemSefin[]; operacao?: string } | readonly MensagemSefin[],

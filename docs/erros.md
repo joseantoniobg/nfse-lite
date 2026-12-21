@@ -1,8 +1,8 @@
 # Catálogo de erros da NFS-e Nacional
 
-> Gerado por `tools/catalogo-erros` a partir das planilhas oficiais dos anexos I e II (leiautes 1.01 e 1.02, em `spec/anexos/`). Não edite à mão.
+> Gerado por `tools/catalogo-erros` a partir das planilhas oficiais dos anexos I e II (leiautes 1.01 e 1.02, em `spec/anexos/`) e da tabela de erros do Swagger do ADN (`spec/openapi/adn-contribuintes.json`). Não edite à mão.
 
-601 códigos. No SDK: `await explicarErro('E0014')` (`nfse-lite/erros`). Os campos usam o mesmo caminho dos erros de validação (`infDPS.toma.CNPJ`). A SEFIN pode devolver um código documentado só numa versão do leiaute (ex.: E0187 aparece só na 1.01, mas volta também para DPS 1.02).
+616 códigos. No SDK: `await explicarErro('E0014')` (`nfse-lite/erros`). Os campos usam o mesmo caminho dos erros de validação (`infDPS.toma.CNPJ`). A SEFIN pode devolver um código documentado só numa versão do leiaute (ex.: E0187 aparece só na 1.01, mas volta também para DPS 1.02).
 
 ## Recepção (certificado, transmissão, schema) (14)
 
@@ -693,3 +693,23 @@
 | E2026 | Certificado Digital fora do padrão estabelecido. | Certificado Digital da assinatura fora do padrão estabelecido pelo Sistema Nacional NFS-e: - Versão diferente de 3; - Se informado, Basic Constraint deve ser true (não pode ser Certificado de AC); - KeyUsage não define 'Assinatura Digital' e 'Não Recusa'; - Falta a extensão de CNPJ (OtherName - OID=2.16.76.1.3.3) ou CPF (OtherName - OID=2.16.76.1.3.1); - Certificado Raiz difere da 'ICP-Brasil'. | `evento.Signature` | 1.01 |
 | E2029 | A assinatura é obrigatória quando for enviado paraa API. | É obrigatória a existência da assinatura do Evento quando for enviado para Web Service. | `evento.Signature` | 1.01 |
 | E2032 | A assinatura deve ser feita com o certificado digital do município emissor do Evento. |  | `evento.Signature` | 1.01 |
+
+## ADN: distribuição por NSU e eventos da NFS-e (15)
+
+| Código | Mensagem | Regra | Campos | Versões |
+|---|---|---|---|---|
+| E2210 | Certificado de transmissão inválido. | API do ADN (distribuição e eventos da NFS-e), HTTP 400. |  | Swagger do ADN |
+| E2211 | Certificado de transmissão revogado. | API do ADN (distribuição e eventos da NFS-e), HTTP 400. |  | Swagger do ADN |
+| E2212 | Certificado de transmissão - erro na cadeia de certificação. | API do ADN (distribuição e eventos da NFS-e), HTTP 400. |  | Swagger do ADN |
+| E2213 | Certificado de transmissão expirado. | API do ADN (distribuição e eventos da NFS-e), HTTP 400. |  | Swagger do ADN |
+| E2214 | Certificado de transmissão - erro de acesso à LCR. | API do ADN (distribuição e eventos da NFS-e), HTTP 400. |  | Swagger do ADN |
+| E2220 | Nenhum documento localizado - não existem documentos fiscais para o contribuinte a partir do NSU informado. | API do ADN (distribuição e eventos da NFS-e), HTTP 404. |  | Swagger do ADN |
+| E2230 | Nenhum documento localizado - não existe documento fiscal para o contribuinte com o NSU informado. | API do ADN (distribuição e eventos da NFS-e), HTTP 404. |  | Swagger do ADN |
+| E2240 | Nenhum documento localizado - não existem documentos fiscais para a chave de acesso informada. | API do ADN (distribuição e eventos da NFS-e), HTTP 404. |  | Swagger do ADN |
+| E2241 | Chave de acesso da NFS-e não referencia o contribuinte solicitante e por isso não pode ser compartilhada. | API do ADN (distribuição e eventos da NFS-e), HTTP 404. |  | Swagger do ADN |
+| E2243 | O CNPJ informado na consulta deve ter o mesmo CNPJ base do contribuinte solicitante. | API do ADN (distribuição e eventos da NFS-e), HTTP 400. |  | Swagger do ADN |
+| E2244 | Somente um dos campos cnpjConsulta ou cpfConsulta deve ser preenchido. | API do ADN (distribuição e eventos da NFS-e), HTTP 400. |  | Swagger do ADN |
+| E2245 | Não há procuração da inscrição {0} para a inscrição {1}. | API do ADN (distribuição e eventos da NFS-e), HTTP 400. |  | Swagger do ADN |
+| E2246 | O CNPJ informado na consulta é inválido (dígito verificador). | API do ADN (distribuição e eventos da NFS-e), HTTP 400. |  | Swagger do ADN |
+| E2247 | O CPF informado na consulta é inválido (dígito verificador). | API do ADN (distribuição e eventos da NFS-e), HTTP 400. |  | Swagger do ADN |
+| E999 | Falha não tratada. A descrição traz um identificador para acionamento do suporte. | API do ADN (distribuição e eventos da NFS-e), HTTP 400. |  | Swagger do ADN |

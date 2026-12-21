@@ -25,7 +25,7 @@ const anexos = join(raiz, 'spec', 'anexos');
 const saida = join(raiz, 'packages', 'core', 'src', 'erros', 'generated');
 
 type Versao = '1.01' | '1.02';
-type Documento = 'recepcao' | 'dps' | 'evento';
+type Documento = 'recepcao' | 'dps' | 'evento' | 'distribuicao';
 
 const FONTES: { versao: Versao; arquivo: string }[] = [
   { versao: '1.01', arquivo: 'anexo-i-sefin-adn-dps-nfse-snnfse-v1.01-20260209.xlsx' },
@@ -168,6 +168,19 @@ for (const codigo of [...porCodigo.keys()].sort()) {
   });
 }
 
+// Códigos do ADN (distribuição por NSU e eventos da NFS-e): a tabela "Mensagens
+// de erro" da descrição do Swagger do ADN Contribuintes. Versões = 4 (bit 3):
+// documentado na API do ADN, não nos anexos.
+const adn = JSON.parse(readFileSync(join(raiz, 'spec', 'openapi', 'adn-contribuintes.json'), 'utf8')) as { info: { description: string } };
+let codigosAdn = 0;
+for (const m of adn.info.description.matchAll(/^\|\s*(E\d{3,4})\s*\|\s*(\d{3})\s*\|\s*(.+?)\s*\|\s*$/gm)) {
+  const [, codigo, http, mensagem] = m as unknown as [string, string, string, string];
+  const v: Entrada = [mensagem, 0, `API do ADN (distribuição e eventos da NFS-e), HTTP ${http}.`, 4, 'distribuicao'];
+  (catalogo[codigo] ??= []).push(v);
+  codigosAdn++;
+}
+if (codigosAdn < 10) throw new Error(`só ${codigosAdn} códigos na tabela de erros do Swagger do ADN: o formato mudou?`);
+
 for (const [codigo, o] of Object.entries(OBSERVADOS)) {
   if (catalogo[codigo]) throw new Error(`${codigo} já está nos anexos: tire de observados.ts`);
   // versões = 0: não documentado nos anexos (observado na API real).
@@ -177,8 +190,8 @@ const ordenado = Object.fromEntries(Object.entries(catalogo).sort(([a], [b]) => 
 const codigos = Object.keys(ordenado);
 const json = JSON.stringify(ordenado);
 const arqCatalogo = join(saida, 'catalogo.ts');
-const aviso = '// Gerado por tools/catalogo-erros a partir de spec/anexos (planilhas oficiais). Não edite.\n';
-const tipos = `${aviso}\n/** Códigos de erro da NFS-e Nacional: os ${codigos.length} dos anexos e os observados na API real. */\nexport type CodigoErro =\n${codigos.map((c) => `  | '${c}'`).join('\n')};\n`;
+const aviso = '// Gerado por tools/catalogo-erros a partir de spec/anexos (planilhas oficiais) e do Swagger do ADN. Não edite.\n';
+const tipos = `${aviso}\n/** Códigos de erro da NFS-e Nacional: os ${codigos.length} dos anexos, do Swagger do ADN e os observados na API real. */\nexport type CodigoErro =\n${codigos.map((c) => `  | '${c}'`).join('\n')};\n`;
 
 if (process.argv.includes('--conferir')) {
   const atual = existsSync(arqCatalogo) ? /dados = '([^']+)'/.exec(readFileSync(arqCatalogo, 'utf8'))?.[1] : undefined;
@@ -196,7 +209,7 @@ mkdirSync(saida, { recursive: true });
 writeFileSync(
   arqCatalogo,
   `${aviso}// JSON comprimido (Brotli, base64) de Record<código, variantes por documento: [mensagem, mensagem na 1.01\n` +
-    `// (0 = igual), regra (0 = igual à mensagem), versões (bit 1 = 1.01, bit 2 = 1.02, 0 = só observado), documento, ...campos][]>.\n` +
+    `// (0 = igual), regra (0 = igual à mensagem), versões (bit 1 = 1.01, bit 2 = 1.02, bit 3 = API do ADN, 0 = só observado), documento, ...campos][]>.\n` +
     `// Versão legível: docs/erros.md.\nexport const dados = '${comprimido}';\n`,
 );
 writeFileSync(join(saida, 'codigos.ts'), tipos);
@@ -211,22 +224,22 @@ const so101 = codigos.filter((c) => bits(c) === 1).length;
 const so102 = codigos.filter((c) => bits(c) === 2).length;
 const multiplos = codigos.filter((c) => ordenado[c]!.length > 1);
 console.log(
-  `catálogo: ${codigos.length} códigos (só 1.01: ${so101}, só 1.02: ${so102}, observados: ${Object.keys(OBSERVADOS).length}, ` +
+  `catálogo: ${codigos.length} códigos (só 1.01: ${so101}, só 1.02: ${so102}, do ADN: ${codigosAdn}, observados: ${Object.keys(OBSERVADOS).length}, ` +
     `mensagem diferente entre versões: ${codigos.filter((c) => ordenado[c]!.some((e) => e[1])).length}, ` +
     `com mais de uma variante (documento ou versão): ${multiplos.length}); ${json.length} bytes -> ${comprimido.length} em base64`,
 );
 
 function documentacao(): string {
   const esc = (t: string) => t.replace(/\|/g, '\\|').replace(/</g, '&lt;');
-  const nomes = { recepcao: 'Recepção (certificado, transmissão, schema)', dps: 'DPS e NFS-e', evento: 'Eventos' } as const;
-  const versoes = (v: number) => (v === 0 ? 'observado na API' : [v & 1 ? '1.01' : '', v & 2 ? '1.02' : ''].filter(Boolean).join(', '));
+  const nomes = { recepcao: 'Recepção (certificado, transmissão, schema)', dps: 'DPS e NFS-e', evento: 'Eventos', distribuicao: 'ADN: distribuição por NSU e eventos da NFS-e' } as const;
+  const versoes = (v: number) => (v === 0 ? 'observado na API' : [v & 1 ? '1.01' : '', v & 2 ? '1.02' : '', v & 4 ? 'Swagger do ADN' : ''].filter(Boolean).join(', '));
   let md =
     '# Catálogo de erros da NFS-e Nacional\n\n' +
-    '> Gerado por `tools/catalogo-erros` a partir das planilhas oficiais dos anexos I e II (leiautes 1.01 e 1.02, em `spec/anexos/`). Não edite à mão.\n\n' +
+    '> Gerado por `tools/catalogo-erros` a partir das planilhas oficiais dos anexos I e II (leiautes 1.01 e 1.02, em `spec/anexos/`) e da tabela de erros do Swagger do ADN (`spec/openapi/adn-contribuintes.json`). Não edite à mão.\n\n' +
     `${codigos.length} códigos. No SDK: \`await explicarErro('E0014')\` (\`nfse-lite/erros\`). ` +
     'Os campos usam o mesmo caminho dos erros de validação (`infDPS.toma.CNPJ`). ' +
     'A SEFIN pode devolver um código documentado só numa versão do leiaute (ex.: E0187 aparece só na 1.01, mas volta também para DPS 1.02).\n';
-  for (const doc of ['recepcao', 'dps', 'evento'] as const) {
+  for (const doc of ['recepcao', 'dps', 'evento', 'distribuicao'] as const) {
     const lista = codigos.flatMap((c) => ordenado[c]!.filter((e) => e[4] === doc).map((e) => [c, e] as const));
     md += `\n## ${nomes[doc]} (${lista.length})\n\n| Código | Mensagem | Regra | Campos | Versões |\n|---|---|---|---|---|\n`;
     for (const [c, e] of lista) {
