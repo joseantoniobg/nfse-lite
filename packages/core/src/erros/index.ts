@@ -4,7 +4,7 @@
  * dos anexos (ver docs/erros.md). Os dados (~39 KB comprimidos) só são
  * carregados na primeira consulta.
  */
-import { brotliDecompressSync } from 'node:zlib';
+import { lerCompacto } from '../schema/compacto.ts';
 import type { MensagemSefin } from '../sefin/erros.ts';
 import type { CodigoErro } from './generated/codigos.ts';
 
@@ -32,9 +32,7 @@ type Entrada = [string, string | 0, string | 0, number, InfoErro['documento'], .
 let catalogo: Promise<Record<string, Entrada[]>> | undefined;
 
 function carregar(): Promise<Record<string, Entrada[]>> {
-  catalogo ??= import('./generated/catalogo.ts').then(
-    (m) => JSON.parse(brotliDecompressSync(Buffer.from(m.dados, 'base64')).toString('utf8')) as Record<string, Entrada[]>,
-  );
+  catalogo ??= import('./generated/catalogo.ts').then((m) => lerCompacto<Record<string, Entrada[]>>(m.dados));
   return catalogo;
 }
 
