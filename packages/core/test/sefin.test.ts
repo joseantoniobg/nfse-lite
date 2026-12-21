@@ -38,6 +38,7 @@ after(async () => {
 beforeEach(() => {
   sim.chamadas.length = 0;
   sim.regra = undefined;
+  sim.adulterar = undefined;
 });
 
 test('endereços oficiais por ambiente e versão', () => {
@@ -134,6 +135,18 @@ test('outra DPS com a mesma série e número: conflito, não devolve a nota alhe
   });
 });
 
+test('resposta de sucesso que não corresponde à DPS enviada é recusada', async () => {
+  const outra = (await cliente.emitir(await dps())).nfseXml;
+  sim.adulterar = (r) => ({ ...r, xml: outra.replace(/Id="NFS[0-9A-Z]{50}"/, `Id="NFS${r.chaveAcesso}"`) });
+  await assert.rejects(cliente.emitir(await dps()), (e: unknown) => {
+    assert.ok(e instanceof ErroSefin && e.tem('divergencia'));
+    assert.match(e.message, /não contém a DPS enviada/);
+    return true;
+  });
+  sim.adulterar = (r) => ({ ...r, chaveAcesso: r.chaveAcesso.slice(0, -1) + (r.chaveAcesso.endsWith('0') ? '1' : '0') });
+  await assert.rejects(cliente.emitir(await dps()), (e: unknown) => e instanceof ErroSefin && /chave de acesso devolvida/.test(e.message));
+});
+
 test('esgota as tentativas: ErroComunicacao diz se pode ter sido processada', async () => {
   const xml = await dps();
   sim.falhar('POST /nfse', '503', '503', '503');
@@ -194,6 +207,23 @@ test('descompactar aceita gzip em base64, base64 duplo e XML puro', async () => 
   assert.equal(descompactar(Buffer.from(compactar(xml)).toString('base64')), xml);
   assert.equal(descompactar(Buffer.from(xml).toString('base64')), xml);
   assert.throws(() => descompactar(Buffer.from('nada').toString('base64')), /não é XML/);
+});
+
+test('resposta acima do limite é cortada, com e sem Content-Length', async () => {
+  const pequeno = criarClienteSefin({ certificado: cert, ambiente: 'producaoRestrita', url: sim.url, ca: caTeste, limiteResposta: 1024 * 1024 });
+  for (const falha of ['gigante', 'gigante-sem-tamanho'] as const) {
+    sim.falhar('GET /nfse', falha);
+    await assert.rejects(pequeno.consultarNfse('0'.repeat(50)), (e: unknown) => e instanceof ErroComunicacao && /limite/.test(e.message), falha);
+  }
+  pequeno.fechar();
+});
+
+test('bomba de gzip não estoura a memória', async () => {
+  const { gzipSync } = await import('node:zlib');
+  const { descompactar } = await import('../src/sefin/index.ts');
+  const bomba = gzipSync(Buffer.alloc(64 * 1024 * 1024, 0x3c)).toString('base64'); // 64 MB -> ~64 KB
+  assert.ok(bomba.length < 200 * 1024);
+  assert.throws(() => descompactar(bomba), /passa do limite/);
 });
 
 test('reaproveita a conexão TLS entre chamadas', async () => {

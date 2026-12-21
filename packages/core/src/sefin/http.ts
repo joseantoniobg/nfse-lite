@@ -22,7 +22,14 @@ export interface OpcoesTransporte {
   timeoutMs?: number;
   /** Conexões simultâneas por host. Padrão: 8. */
   maxConexoes?: number;
+  /** Tamanho máximo do corpo da resposta, em bytes. Padrão: 10 MB. */
+  limiteResposta?: number;
 }
+
+/** Corpo de resposta aceito por padrão (uma NFS-e tem ~10 KB). */
+export const LIMITE_RESPOSTA = 10 * 1024 * 1024;
+/** XML descompactado aceito (defesa contra bomba de gzip). */
+export const LIMITE_XML = 20 * 1024 * 1024;
 
 export interface Transporte {
   requisitar(metodo: string, url: URL, corpo?: unknown): Promise<RespostaHttp>;
@@ -32,6 +39,7 @@ export interface Transporte {
 
 export function criarTransporte(op: OpcoesTransporte): Transporte {
   const timeoutMs = op.timeoutMs ?? 60_000;
+  const limite = op.limiteResposta ?? LIMITE_RESPOSTA;
   // keepAlive evita um handshake TLS (com troca de certificado) a cada chamada.
   const agent = new Agent({ keepAlive: true, maxSockets: op.maxConexoes ?? 8, key: op.tls.key, cert: op.tls.cert, ca: op.ca });
 
@@ -53,7 +61,21 @@ export function criarTransporte(op: OpcoesTransporte): Transporte {
         },
         (res) => {
           const partes: Buffer[] = [];
-          res.on('data', (p: Buffer) => partes.push(p));
+          let total = 0;
+          const declarado = Number(res.headers['content-length']);
+          if (declarado > limite) {
+            req.destroy();
+            return reject(new ErroComunicacao(`resposta de ${url.host} com ${declarado} bytes passa do limite de ${limite}`, true));
+          }
+          res.on('data', (p: Buffer) => {
+            total += p.length;
+            if (total > limite) {
+              req.destroy();
+              reject(new ErroComunicacao(`resposta de ${url.host} passa do limite de ${limite} bytes`, true));
+              return;
+            }
+            partes.push(p);
+          });
           res.on('error', (e) => reject(new ErroComunicacao(`resposta interrompida de ${url.host}: ${e.message}`, true, e)));
           res.on('end', () => {
             const texto = Buffer.concat(partes).toString('utf8');
@@ -92,7 +114,14 @@ export function descompactar(b64: string): string {
     if (!/^[A-Za-z0-9+/=\s]+$/.test(s)) break;
     buf = Buffer.from(s, 'base64');
   }
-  if (buf[0] === 0x1f && buf[1] === 0x8b) return gunzipSync(buf).toString('utf8');
+  if (buf[0] === 0x1f && buf[1] === 0x8b) {
+    try {
+      return gunzipSync(buf, { maxOutputLength: LIMITE_XML }).toString('utf8');
+    } catch (e) {
+      if ((e as { code?: string }).code === 'ERR_BUFFER_TOO_LARGE') throw new RangeError(`XML descompactado passa do limite de ${LIMITE_XML} bytes`);
+      throw e;
+    }
+  }
   if (buf.toString('latin1').startsWith('<')) return buf.toString('utf8');
   throw new Error('conteúdo não é XML em gzip/base64');
 }

@@ -16,8 +16,9 @@ export const caTeste = readFileSync(join(fixtures, 'ca.crt'));
 /**
  * reset-antes: corta a conexão sem processar. reset-depois: processa e corta.
  * 503 / 503-depois: idem, respondendo 503. lento: processa e demora a responder.
+ * gigante / gigante-sem-tamanho: processa e responde 2 MB (com e sem Content-Length).
  */
-export type Falha = 'reset-antes' | 'reset-depois' | '503' | '503-depois' | 'lento';
+export type Falha = 'reset-antes' | 'reset-depois' | '503' | '503-depois' | 'lento' | 'gigante' | 'gigante-sem-tamanho';
 
 interface Nota {
   idDps: string;
@@ -34,6 +35,8 @@ export interface Simulador {
   notas: Map<string, Nota>;
   /** Agenda falhas para as próximas requisições que casarem com a rota. */
   falhar(rota: string, ...falhas: Falha[]): void;
+  /** Adultera a resposta do POST /nfse (testes de defesa do cliente). */
+  adulterar?: ((resposta: { chaveAcesso: string; xml: string }) => { chaveAcesso: string; xml: string }) | undefined;
   /** Rejeição de regra: devolve erros para recusar a DPS. */
   regra?: ((dpsXml: string) => { Codigo: string; Descricao: string }[] | undefined) | undefined;
   fechar(): Promise<void>;
@@ -98,7 +101,8 @@ export async function iniciarSimulador(): Promise<Simulador> {
     notas.set(chave, { idDps, chave, xml });
     porDps.set(idDps, chave);
     // Como a real: o campo "idDps" traz o Id da NFS-e.
-    return { status: 201, corpo: { ...base(), idDps: `NFS${chave}`, chaveAcesso: chave, nfseXmlGZipB64: compactar(xml), alertas: [] } };
+    const resp = sim.adulterar ? sim.adulterar({ chaveAcesso: chave, xml }) : { chaveAcesso: chave, xml };
+    return { status: 201, corpo: { ...base(), idDps: `NFS${chave}`, chaveAcesso: resp.chaveAcesso, nfseXmlGZipB64: compactar(resp.xml), alertas: [] } };
   }
 
   async function rotear(req: IncomingMessage, res: ServerResponse, falha: Falha | undefined) {
@@ -165,6 +169,12 @@ export async function iniciarSimulador(): Promise<Simulador> {
     if (falha === 'reset-depois') return req.socket.destroy();
     if (falha === '503-depois') return json(res, 503, { erro: 'indisponível' });
     if (falha === 'lento') await esperar(1500);
+    if (falha === 'gigante' || falha === 'gigante-sem-tamanho') {
+      // 2 MB de corpo; sem Content-Length, o cliente só descobre lendo.
+      const lixo = Buffer.alloc(2 * 1024 * 1024, 0x20);
+      res.writeHead(200, falha === 'gigante' ? { 'Content-Type': 'application/json', 'Content-Length': lixo.length } : { 'Content-Type': 'application/json' });
+      return void res.end(lixo);
+    }
     json(res, r.status, r.corpo);
   }
 

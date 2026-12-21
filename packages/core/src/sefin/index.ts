@@ -34,6 +34,8 @@ export interface OpcoesCliente {
   ca?: string | Buffer;
   /** Prazo de cada requisição, em ms. Padrão: 60 000. */
   timeoutMs?: number;
+  /** Tamanho máximo do corpo das respostas, em bytes. Padrão: 10 MB. */
+  limiteResposta?: number;
   /** Tentativas de emissão em falhas de comunicação. Padrão: 3. */
   tentativas?: number;
   /** Espera antes da tentativa n (1, 2...), em ms. Padrão: 1 s, 3 s, 9 s... */
@@ -116,10 +118,44 @@ function digestDaDps(xml: string): string | undefined {
   return /<DigestValue>([^<]+)<\/DigestValue>/.exec(xml.slice(i, f < 0 ? undefined : f))?.[1];
 }
 
+/**
+ * Confere que a NFS-e é desta chave e foi gerada a partir desta DPS (mesmo
+ * digest de assinatura). Devolve o problema, ou undefined se estiver tudo certo.
+ */
+function divergencia(nfseXml: string, chaveAcesso: string, dpsXml: string): 'chave' | 'dps' | undefined {
+  if (!new RegExp(`<infNFSe\\b[^>]*\\bId="NFS${chaveAcesso}"`).test(nfseXml)) return 'chave';
+  const nosso = digestDaDps(dpsXml);
+  if (!nosso || nosso !== digestDaDps(nfseXml)) return 'dps';
+  return undefined;
+}
+
+function erroDivergencia(status: number, chaveAcesso: string, motivo: 'chave' | 'dps', resposta: string): ErroSefin {
+  return new ErroSefin(
+    'emissão',
+    status,
+    [
+      {
+        codigo: 'divergencia',
+        descricao:
+          motivo === 'chave'
+            ? 'a chave de acesso devolvida não corresponde ao Id da NFS-e no XML'
+            : 'a NFS-e devolvida não contém a DPS enviada',
+        complemento: `chave ${chaveAcesso}; confira com consultarDps antes de reenviar`,
+      },
+    ],
+    resposta,
+  );
+}
+
 export function criarClienteSefin(op: OpcoesCliente): ClienteSefin {
   const base = (op.url ?? ENDERECOS[op.ambiente][op.versao ?? '1.02']).replace(/\/+$/, '');
   const tls = 'paraTls' in op.certificado ? op.certificado.paraTls() : op.certificado;
-  const transporte: Transporte = criarTransporte({ tls, ...(op.ca ? { ca: op.ca } : {}), ...(op.timeoutMs ? { timeoutMs: op.timeoutMs } : {}) });
+  const transporte: Transporte = criarTransporte({
+    tls,
+    ...(op.ca ? { ca: op.ca } : {}),
+    ...(op.timeoutMs ? { timeoutMs: op.timeoutMs } : {}),
+    ...(op.limiteResposta ? { limiteResposta: op.limiteResposta } : {}),
+  });
   const tentativas = Math.max(1, op.tentativas ?? 3);
   const espera = op.espera ?? ((n: number) => 1000 * 3 ** (n - 1));
 
@@ -166,9 +202,9 @@ export function criarClienteSefin(op: OpcoesCliente): ClienteSefin {
     if (!dps) return null;
     const nfse = await consultarNfse(dps.chaveAcesso);
     if (!nfse) return null;
-    const nosso = digestDaDps(dpsXml);
-    const deles = digestDaDps(nfse.nfseXml);
-    if (!nosso || nosso !== deles) {
+    const problema = divergencia(nfse.nfseXml, dps.chaveAcesso, dpsXml);
+    if (problema === 'chave') throw erroDivergencia(200, dps.chaveAcesso, problema, '');
+    if (problema === 'dps') {
       throw new ErroSefin(
         'emissão',
         409,
@@ -217,12 +253,16 @@ export function criarClienteSefin(op: OpcoesCliente): ClienteSefin {
       const chaveAcesso = texto(r.json, 'chaveAcesso');
       const b64 = texto(r.json, 'nfseXmlGZipB64');
       if (r.status >= 200 && r.status < 300 && chaveAcesso && b64) {
+        const nfseXml = descompactar(b64);
+        // Defesa: nunca devolver como desta DPS uma nota que não a contém.
+        const problema = divergencia(nfseXml, chaveAcesso, dpsXml);
+        if (problema) throw erroDivergencia(r.status, chaveAcesso, problema, r.texto);
         return {
           ...processamento(r.json),
           chaveAcesso,
           // Não usar o "idDps" da resposta: na prática ele traz o Id da NFS-e ("NFS...").
           idDps,
-          nfseXml: descompactar(b64),
+          nfseXml,
           alertas: mensagens(campo(r.json, 'alertas')),
           recuperada: false,
         };
