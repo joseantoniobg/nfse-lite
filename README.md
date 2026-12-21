@@ -29,6 +29,7 @@ pnpm install
 pnpm fixtures   # gera certificados de teste em packages/core/test/fixtures/generated
 pnpm test
 pnpm typecheck
+pnpm codegen    # regenera tipos e validador a partir de spec/xsd (veja docs/leiaute.md)
 ```
 
 Certificados reais nunca entram no repositório. Para testes locais com um A1 de verdade, use `.env.local` (veja `.env.local.example`).

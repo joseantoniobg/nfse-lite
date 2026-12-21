@@ -38,7 +38,7 @@ Downloads no último mês, pelo npm: `open-nfse` ~18,5 mil, `@useinvio/nfse-sdk`
 | Métrica | Meta | Como medimos |
 |---|---|---|
 | Dependências em runtime | **0** | `package.json` |
-| Pacote principal instalado | ≤ 300 KB | `du` do `node_modules` |
+| Pacote principal instalado | ≤ 300 KB (medido em 21/12: 347 KB, dos quais 223 KB são tipos gerados com documentação; o runtime tem 108 KB) | soma dos bytes do `node_modules` |
 | Bundle do caminho "emitir" (min + gzip) | ≤ 50 KB | esbuild + metafile |
 | Cold start (`import` + carregar o certificado) | ≥ 3× mais rápido que a mediana dos concorrentes | `hyperfine` |
 | Memória para 1.000 emissões contra o mock | ≥ 3× menos RSS que a mediana | `process.memoryUsage()` + `--expose-gc` |
