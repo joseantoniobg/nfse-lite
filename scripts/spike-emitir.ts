@@ -1,7 +1,10 @@
 // Spike da S0: monta uma DPS v1.02 mínima, assina com o assinador nativo e,
 // com --enviar, manda para a PRODUÇÃO RESTRITA (homologação, sem efeito fiscal).
 //
-//   node scripts/spike-emitir.ts [--enviar] [--alg sha1|sha256] [--nacional] [--com-indop]
+//   node scripts/spike-emitir.ts [--enviar [--ciclo]] [--alg sha1|sha256] [--nacional] [--com-indop]
+//
+// --ciclo: depois de emitir, reenvia a mesma DPS (recuperação idempotente),
+// consulta DPS e NFS-e, cancela a nota e consulta o evento.
 //
 // Padrão: exportação para um cliente fictício nos EUA. --nacional exige um
 // tomador real em NFSE_SPIKE_TOMADOR (CNPJ conferido no cadastro da Receita).
@@ -9,11 +12,10 @@
 // Lê NFSE_CERT_ARQUIVO e NFSE_CERT_SENHA de .env.local e os dados do prestador
 // de NFSE_PREST_* (veja .env.local.example). Grava os XMLs em spike-out/.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { request } from 'node:https';
 import { join } from 'node:path';
-import { gunzipSync, gzipSync } from 'node:zlib';
 import { carregarCertificado } from '../packages/core/src/cert/index.ts';
-import { gerarDps, idDps, type V102 } from '../packages/core/src/dps/index.ts';
+import { gerarDps, gerarPedidoEvento, idDps, type V102 } from '../packages/core/src/dps/index.ts';
+import { criarClienteSefin, ErroSefin } from '../packages/core/src/sefin/index.ts';
 import type { AlgoritmoAssinatura } from '../packages/core/src/sign/xmldsig.ts';
 
 const raiz = join(import.meta.dirname, '..');
@@ -35,7 +37,6 @@ function obrigatorio(nome: string): string {
 const exportacao = !process.argv.includes('--nacional');
 const algIdx = process.argv.indexOf('--alg');
 const alg = (algIdx >= 0 ? process.argv[algIdx + 1] : 'sha1') as AlgoritmoAssinatura;
-const SEFIN = 'https://sefin.producaorestrita.nfse.gov.br/SefinNacional';
 
 const cert = await carregarCertificado({ arquivo: env.NFSE_CERT_ARQUIVO!, senha: env.NFSE_CERT_SENHA ?? '' });
 const cnpj = cert.cnpj!;
@@ -120,39 +121,57 @@ console.log({ id, alg, validarEAssinarMs: +assinarMs.toFixed(2), bytes: xml.leng
 
 if (!enviar) process.exit(0);
 
-const corpo = Buffer.from(JSON.stringify({ dpsXmlGZipB64: gzipSync(xml).toString('base64') }));
-const { key, cert: certPem } = cert.paraTls();
-const t1 = performance.now();
-const resposta = await new Promise<{ status: number; texto: string }>((resolve, reject) => {
-  const req = request(
-    new URL(SEFIN + '/nfse'),
-    {
-      method: 'POST',
-      key,
-      cert: certPem,
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'Content-Length': corpo.length },
-      timeout: 60_000,
-    },
-    (res) => {
-      const partes: Buffer[] = [];
-      res.on('data', (p: Buffer) => partes.push(p));
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, texto: Buffer.concat(partes).toString('utf8') }));
-    },
-  );
-  req.on('timeout', () => req.destroy(new Error('timeout')));
-  req.on('error', reject);
-  req.end(corpo);
-});
-const envioMs = performance.now() - t1;
-
-let json: Record<string, unknown> | undefined;
+const sefin = criarClienteSefin({ certificado: cert, ambiente: 'producaoRestrita' });
+const ms = (t: number) => Math.round(performance.now() - t);
 try {
-  json = JSON.parse(resposta.texto);
-} catch {}
-const nfseB64 = json && (json.nfseXmlGZipB64 as string | undefined);
-if (nfseB64) {
-  const nfse = gunzipSync(Buffer.from(nfseB64, 'base64')).toString('utf8');
-  writeFileSync(join(saida, `${id}.nfse.xml`), nfse);
-  delete json!.nfseXmlGZipB64;
+  let t = performance.now();
+  const nota = await sefin.emitir(xml);
+  writeFileSync(join(saida, `${id}.nfse.xml`), nota.nfseXml);
+  const { nfseXml: _x, ...resumo } = nota;
+  console.dir({ emitir: { ms: ms(t), ...resumo } }, { depth: 4 });
+
+  if (process.argv.includes('--ciclo')) {
+    // Ciclo completo: reenvio idempotente, consultas, cancelamento.
+    t = performance.now();
+    const reenvio = await sefin.emitir(xml);
+    console.log({ reenvioMesmaDps: { ms: ms(t), recuperada: reenvio.recuperada, mesmaChave: reenvio.chaveAcesso === nota.chaveAcesso } });
+    t = performance.now();
+    console.log({ existeDps: await sefin.existeDps(id), ms: ms(t) });
+    t = performance.now();
+    console.log({ consultarDps: await sefin.consultarDps(id), ms: ms(t) });
+    t = performance.now();
+    const consulta = await sefin.consultarNfse(nota.chaveAcesso);
+    console.log({ consultarNfse: { ms: ms(t), mesmoXml: consulta?.nfseXml === nota.nfseXml } });
+
+    const dhEvento = new Date(Date.now() - 30_000 - 3 * 3600_000).toISOString().slice(0, 19) + '-03:00';
+    const pedido = await gerarPedidoEvento(
+      '1.02',
+      {
+        Id: `PRE${nota.chaveAcesso}101101`,
+        tpAmb: '2',
+        verAplic: 'nfse-lite-0.0.0',
+        dhEvento,
+        CNPJAutor: cnpj,
+        chNFSe: nota.chaveAcesso,
+        e101101: { xDesc: 'Cancelamento de NFS-e', cMotivo: '1', xMotivo: 'Nota de teste do nfse-lite na producao restrita.' },
+      },
+      { certificado: cert, algoritmo: alg },
+    );
+    writeFileSync(join(saida, `${id}.cancelamento.xml`), pedido);
+    t = performance.now();
+    const ev = await sefin.registrarEvento(nota.chaveAcesso, pedido);
+    writeFileSync(join(saida, `${id}.evento.xml`), ev.eventoXml);
+    console.log({ cancelar: { ms: ms(t), bytes: ev.eventoXml.length } });
+    t = performance.now();
+    const cons = await sefin.consultarEvento(nota.chaveAcesso, 101101);
+    console.log({ consultarEvento: { ms: ms(t), mesmoXml: cons?.eventoXml === ev.eventoXml, encontrado: !!cons } });
+    t = performance.now();
+    const naoHa = await sefin.consultarEvento(nota.chaveAcesso, 105102);
+    console.log({ consultarEventoInexistente: { ms: ms(t), resultado: naoHa } });
+  }
+} catch (e) {
+  console.dir(e instanceof ErroSefin ? { erro: e.name, status: e.status, erros: e.erros } : e, { depth: 5 });
+  process.exitCode = 1;
+} finally {
+  sefin.fechar();
 }
-console.dir({ status: resposta.status, envioMs: Math.round(envioMs), resposta: json ?? resposta.texto.slice(0, 800) }, { depth: 6 });

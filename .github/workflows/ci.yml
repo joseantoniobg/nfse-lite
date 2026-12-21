@@ -26,3 +26,4 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm fixtures
       - run: pnpm test
+      - run: pnpm gates

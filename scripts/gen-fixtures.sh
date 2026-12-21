@@ -60,6 +60,17 @@ cat leaf.crt ca.crt > chain.crt
 $OPENSSL req -newkey rsa:2048 -nodes -keyout ecpf.key -out ecpf.csr -config ecpf.cnf 2>/dev/null
 $OPENSSL x509 -req -in ecpf.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out ecpf.crt \
   -days 365 -extfile ecpf.cnf -extensions ext 2>/dev/null
+# Certificado de servidor para o simulador da SEFIN (localhost), da mesma AC falsa.
+cat > servidor.cnf <<'CNF'
+[ext]
+basicConstraints = CA:FALSE
+keyUsage = digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:localhost, IP:127.0.0.1
+CNF
+$OPENSSL req -newkey rsa:2048 -nodes -keyout servidor.key -out servidor.csr -subj "/CN=localhost" 2>/dev/null
+$OPENSSL x509 -req -in servidor.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out servidor.crt \
+  -days 365 -extfile servidor.cnf -extensions ext 2>/dev/null
 mkdir -p outros
 $OPENSSL pkcs12 -export -inkey ecpf.key -in ecpf.crt -passout "pass:$SENHA" -out outros/ecpf.pfx
 

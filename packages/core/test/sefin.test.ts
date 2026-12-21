@@ -1,0 +1,215 @@
+import { after, before, beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { carregarCertificado, type CertificadoA1 } from '../src/cert/index.ts';
+import { gerarDps, gerarPedidoEvento } from '../src/dps/index.ts';
+import { criarClienteSefin, ENDERECOS, ErroComunicacao, ErroSefin, type ClienteSefin } from '../src/sefin/index.ts';
+import { dpsExportacao } from './exemplos.ts';
+import { caTeste, iniciarSimulador, type Simulador } from './simulador-sefin.ts';
+
+const fixtures = join(import.meta.dirname, 'fixtures', 'generated');
+let cert: CertificadoA1;
+let sim: Simulador;
+let cliente: ClienteSefin;
+let n = 0;
+
+/** DPS assinada com número novo a cada chamada (ou o informado). */
+async function dps(numero = ++n, xDescServ = 'Serviço de teste'): Promise<string> {
+  const Id = dpsExportacao.Id.slice(0, -15) + String(numero).padStart(15, '0');
+  return gerarDps(
+    '1.02',
+    { ...dpsExportacao, Id, nDPS: String(numero), serv: { ...dpsExportacao.serv, cServ: { ...dpsExportacao.serv.cServ, xDescServ } } },
+    { certificado: cert },
+  );
+}
+const idDe = (xml: string) => /Id="(DPS\d{42})"/.exec(xml)![1]!;
+
+before(async () => {
+  const { senha } = JSON.parse(readFileSync(join(fixtures, 'manifest.json'), 'utf8'));
+  cert = await carregarCertificado({ arquivo: join(fixtures, 'moderno-aes256-sha256.pfx'), senha });
+  sim = await iniciarSimulador();
+  cliente = criarClienteSefin({ certificado: cert, ambiente: 'producaoRestrita', url: sim.url, ca: caTeste, timeoutMs: 500, espera: () => 10 });
+});
+after(async () => {
+  cliente.fechar();
+  await sim.fechar();
+});
+beforeEach(() => {
+  sim.chamadas.length = 0;
+  sim.regra = undefined;
+});
+
+test('endereços oficiais por ambiente e versão', () => {
+  assert.equal(ENDERECOS.producao['1.02'], 'https://sefin.nfse.gov.br/v2');
+  assert.equal(ENDERECOS.producao['1.01'], 'https://sefin.nfse.gov.br/SefinNacional');
+});
+
+test('emite e devolve a NFS-e com a DPS dentro', async () => {
+  const xml = await dps();
+  const nota = await cliente.emitir(xml);
+  assert.equal(nota.recuperada, false);
+  assert.equal(nota.idDps, idDe(xml));
+  assert.equal(nota.chaveAcesso.length, 50);
+  assert.ok(nota.nfseXml.includes(xml.replace(/^<\?xml[^>]*\?>/, '')));
+  assert.equal(nota.tipoAmbiente, 2);
+  assert.deepEqual(sim.chamadas, ['POST /nfse']);
+});
+
+test('rejeição vira ErroSefin com os códigos (lidos sem diferenciar caixa)', async () => {
+  sim.regra = () => [{ Codigo: 'E0187', Descricao: 'Tomador obrigatório' }];
+  await assert.rejects(cliente.emitir(await dps()), (e: unknown) => {
+    assert.ok(e instanceof ErroSefin);
+    assert.equal(e.status, 400);
+    assert.ok(e.tem('E0187'));
+    assert.deepEqual(e.erros, [{ codigo: 'E0187', descricao: 'Tomador obrigatório' }]);
+    assert.match(e.message, /E0187: Tomador obrigatório/);
+    return true;
+  });
+  assert.deepEqual(sim.chamadas, ['POST /nfse'], 'rejeição não se repete');
+});
+
+test('resposta perdida depois de processar: recupera a nota, sem duplicar', async () => {
+  const xml = await dps();
+  sim.falhar('POST /nfse', 'reset-depois');
+  const antes = sim.notas.size;
+  const nota = await cliente.emitir(xml);
+  assert.equal(nota.recuperada, true);
+  assert.equal(sim.notas.size, antes + 1);
+  assert.deepEqual(sim.chamadas, ['POST /nfse', `GET /dps/${idDe(xml).slice(3)}`, `GET /nfse/${nota.chaveAcesso}`]);
+});
+
+test('conexão cortada antes de processar: consulta, não acha e reenvia', async () => {
+  const xml = await dps();
+  sim.falhar('POST /nfse', 'reset-antes');
+  const nota = await cliente.emitir(xml);
+  assert.equal(nota.recuperada, false);
+  assert.deepEqual(sim.chamadas, ['POST /nfse', `GET /dps/${idDe(xml).slice(3)}`, 'POST /nfse']);
+});
+
+test('503 e prazo esgotado também são recuperados', async () => {
+  for (const falha of ['503-depois', 'lento'] as const) {
+    sim.chamadas.length = 0;
+    const xml = await dps();
+    sim.falhar('POST /nfse', falha);
+    const nota = await cliente.emitir(xml);
+    assert.equal(nota.recuperada, true, falha);
+    assert.equal(sim.chamadas[1], `GET /dps/${idDe(xml).slice(3)}`, falha);
+  }
+});
+
+test('503 sem processar: consulta e reenvia', async () => {
+  const xml = await dps();
+  sim.falhar('POST /nfse', '503');
+  const nota = await cliente.emitir(xml);
+  assert.equal(nota.recuperada, false);
+  assert.deepEqual(sim.chamadas, ['POST /nfse', `GET /dps/${idDe(xml).slice(3)}`, 'POST /nfse']);
+});
+
+test('consulta falhando após resposta perdida: não reenvia às cegas', async () => {
+  const xml = await dps();
+  sim.falhar('POST /nfse', 'reset-depois');
+  sim.falhar('GET /dps', 'reset-antes');
+  const nota = await cliente.emitir(xml);
+  assert.equal(nota.recuperada, true);
+  assert.deepEqual(sim.chamadas, ['POST /nfse', `GET /dps/${idDe(xml).slice(3)}`, `GET /dps/${idDe(xml).slice(3)}`, `GET /nfse/${nota.chaveAcesso}`]);
+});
+
+test('reenviar a mesma DPS (E0014) devolve a nota existente', async () => {
+  const xml = await dps();
+  const primeira = await cliente.emitir(xml);
+  const segunda = await cliente.emitir(xml);
+  assert.equal(segunda.chaveAcesso, primeira.chaveAcesso);
+  assert.equal(segunda.recuperada, true);
+});
+
+test('outra DPS com a mesma série e número: conflito, não devolve a nota alheia', async () => {
+  const numero = ++n;
+  const original = await cliente.emitir(await dps(numero, 'Serviço A'));
+  await assert.rejects(cliente.emitir(await dps(numero, 'Serviço B')), (e: unknown) => {
+    assert.ok(e instanceof ErroSefin);
+    assert.ok(e.tem('E0014'));
+    assert.match(e.message, new RegExp(`outra DPS.*${original.chaveAcesso}`));
+    return true;
+  });
+});
+
+test('esgota as tentativas: ErroComunicacao diz se pode ter sido processada', async () => {
+  const xml = await dps();
+  sim.falhar('POST /nfse', '503', '503', '503');
+  await assert.rejects(cliente.emitir(xml), (e: unknown) => {
+    assert.ok(e instanceof ErroComunicacao);
+    assert.equal(e.enviado, true);
+    assert.match(e.message, /3 tentativa\(s\).*consultarDps/);
+    return true;
+  });
+
+  const fora = criarClienteSefin({ certificado: cert, ambiente: 'producaoRestrita', url: 'https://127.0.0.1:9', tentativas: 2, espera: () => 1 });
+  await assert.rejects(fora.emitir(xml), (e: unknown) => e instanceof ErroComunicacao && e.enviado === false);
+  fora.fechar();
+});
+
+test('consultas: DPS, HEAD e NFS-e, com null quando não existe', async () => {
+  const xml = await dps();
+  assert.equal(await cliente.consultarDps(idDe(xml)), null);
+  assert.equal(await cliente.existeDps(idDe(xml)), false);
+  const nota = await cliente.emitir(xml);
+  assert.equal((await cliente.consultarDps(idDe(xml)))?.chaveAcesso, nota.chaveAcesso);
+  assert.equal(await cliente.existeDps(idDe(xml)), true);
+  assert.equal((await cliente.consultarNfse(nota.chaveAcesso))?.nfseXml, nota.nfseXml);
+  assert.equal(await cliente.consultarNfse('0'.repeat(50)), null);
+  await assert.rejects(cliente.consultarNfse('123'), RangeError);
+  await assert.rejects(cliente.consultarDps('DPS123'), RangeError);
+  assert.equal((await cliente.consultarDps(idDe(xml).slice(3)))?.idDps, idDe(xml), 'aceita sem o prefixo');
+});
+
+test('cancelamento: registra e consulta o evento', async () => {
+  const nota = await cliente.emitir(await dps());
+  const pedido = await gerarPedidoEvento(
+    '1.02',
+    {
+      Id: `PRE${nota.chaveAcesso}101101`,
+      tpAmb: '2',
+      verAplic: 'nfse-lite-teste',
+      dhEvento: '2026-12-21T18:00:00-03:00',
+      CNPJAutor: '12345678000195',
+      chNFSe: nota.chaveAcesso,
+      e101101: { xDesc: 'Cancelamento de NFS-e', cMotivo: '1', xMotivo: 'Erro na emissão da nota de teste.' },
+    },
+    { certificado: cert },
+  );
+  const ev = await cliente.registrarEvento(nota.chaveAcesso, pedido);
+  assert.match(ev.eventoXml, /<infEvento Id="EVT/);
+  const consulta = await cliente.consultarEvento(nota.chaveAcesso, 'e101101');
+  assert.equal(consulta?.eventoXml, ev.eventoXml);
+  assert.equal(consulta?.dataHoraRecebimento, '2026-12-21T18:38:01.34');
+  assert.equal(await cliente.consultarEvento(nota.chaveAcesso, 105102), null);
+  await assert.rejects(cliente.registrarEvento(nota.chaveAcesso, pedido), (e: unknown) => e instanceof ErroSefin && e.tem('E0840'));
+});
+
+test('descompactar aceita gzip em base64, base64 duplo e XML puro', async () => {
+  const { compactar, descompactar } = await import('../src/sefin/index.ts');
+  const xml = '<a>ç</a>';
+  assert.equal(descompactar(compactar(xml)), xml);
+  assert.equal(descompactar(Buffer.from(compactar(xml)).toString('base64')), xml);
+  assert.equal(descompactar(Buffer.from(xml).toString('base64')), xml);
+  assert.throws(() => descompactar(Buffer.from('nada').toString('base64')), /não é XML/);
+});
+
+test('reaproveita a conexão TLS entre chamadas', async () => {
+  const antes = sim.conexoes;
+  for (let i = 0; i < 5; i++) await cliente.consultarNfse('0'.repeat(50));
+  assert.ok(sim.conexoes - antes <= 1, `${sim.conexoes - antes} handshakes para 5 chamadas`);
+});
+
+test('sem certificado de cliente válido, a conexão é recusada', async () => {
+  const { senha } = JSON.parse(readFileSync(join(fixtures, 'manifest.json'), 'utf8'));
+  const ecpf = await carregarCertificado({ arquivo: join(fixtures, 'outros', 'ecpf.pfx'), senha });
+  // Outro certificado da mesma AC passa no TLS; sem certificado, não.
+  const ok = criarClienteSefin({ certificado: ecpf, ambiente: 'producaoRestrita', url: sim.url, ca: caTeste });
+  assert.equal(await ok.consultarNfse('0'.repeat(50)), null);
+  ok.fechar();
+  const semCert = criarClienteSefin({ certificado: { key: '', cert: '' }, ambiente: 'producaoRestrita', url: sim.url, ca: caTeste, tentativas: 1 });
+  await assert.rejects(semCert.consultarNfse('0'.repeat(50)), ErroComunicacao);
+  semCert.fechar();
+});
