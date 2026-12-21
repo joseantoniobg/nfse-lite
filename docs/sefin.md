@@ -58,6 +58,10 @@ Os campos que não podem mudar na substituta (competência, tomador, serviço, v
 
 `consultarEvento` confere o Id do evento contra a chave, o tipo e a sequência pedidos.
 
+A conferência é **estrutural**, não autenticação: um evento montado com Id válido e o pedido genuíno dentro passaria. Verificar a assinatura da SEFIN no evento e na NFS-e exige canonicalizar o XML recebido (a SEFIN não o devolve em C14N) e está no plano. Até lá, a origem vem do TLS com o endereço oficial. Quem configura `url` para outro destino assume essa confiança.
+
+O campo `resposta` de um `ErroSefin` é o corpo bruto e pode conter XML de nota ou evento. Para log, use `operacao`, `status` e `erros`.
+
 ## Conferência da resposta
 
 Toda NFS-e devolvida (emissão, recuperação) passa pela mesma conferência, antes de chegar a quem chamou:

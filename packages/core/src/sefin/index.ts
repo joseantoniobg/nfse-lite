@@ -69,6 +69,11 @@ export interface NfseEmitida extends Processamento {
 }
 
 export interface Evento extends Processamento {
+  /**
+   * XML do evento gerado pela SEFIN. O cliente confere a estrutura (Id desta
+   * chave, tipo e sequência; no registro, o pedido enviado dentro), não a
+   * assinatura da SEFIN: a origem vem do TLS com o endereço oficial.
+   */
   eventoXml: string;
   /** Só na consulta. */
   dataHoraRecebimento?: string;
@@ -163,6 +168,10 @@ function identidade(xml: string, raiz: 'DPS' | 'pedRegEvento', inf: 'infDPS' | '
 }
 
 /**
+ * Conferência estrutural, não autenticação: um evento montado com Id válido
+ * e o pedido genuíno passa. Verificar a assinatura da SEFIN no evento (e na
+ * NFS-e) está no plano; até lá, a origem vem do TLS com o endereço oficial.
+ *
  * Confere um evento devolvido pela SEFIN: Id <evento><infEvento
  * Id="EVT{chave}{tipo}{seq, 3 dígitos}"> lido pela estrutura, sem marcação
  * escondida e, se o pedido for dado, com uma só infPedReg idêntica à enviada.
@@ -415,11 +424,15 @@ export function criarClienteSefin(op: OpcoesCliente): ClienteSefin {
     const substituida = /<subst>[ \t\r\n]*<chSubstda>([0-9A-Z]{50})<\/chSubstda>/.exec(inf)?.[1];
     if (!substituida || !CHAVE.test(substituida)) throw new RangeError('a DPS não tem o grupo subst com chSubstda: para nota nova, use emitir');
     const nota = await emitir(dpsXml);
-    const evento = await consultarEvento(substituida, 105102, 1);
+    // A nota já existe: falha de rede na conferência não pode escondê-la (evento: null, consultar depois).
+    const evento = await consultarEvento(substituida, 105102, 1).catch((e: unknown) => {
+      if (e instanceof ErroComunicacao) return null;
+      throw e;
+    });
     if (evento) {
       const aponta = [...evento.eventoXml.matchAll(/<chSubstituta>([0-9A-Z]{50})<\/chSubstituta>/g)].map((x) => x[1]);
       if (aponta.length !== 1 || aponta[0] !== nota.chaveAcesso)
-        throw erroEvento('emissão', 409, `a nota ${substituida} foi substituída por outra NFS-e, não por ${nota.chaveAcesso}`, evento.eventoXml);
+        throw erroEvento('emissão', 409, `a nota ${substituida} foi substituída por outra NFS-e, não por ${nota.chaveAcesso}`, '');
     }
     return { ...nota, substituida, evento };
   }

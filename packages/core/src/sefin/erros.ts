@@ -18,7 +18,11 @@ export class ErroSefin extends Error {
   readonly operacao: string;
   readonly status: number;
   readonly erros: readonly MensagemSefin[];
-  /** Corpo bruto da resposta, para diagnóstico. */
+  /**
+   * Corpo bruto da resposta, para diagnóstico. Pode conter XML de nota ou
+   * evento (dados fiscais e pessoais): não registre em log sem filtrar. Para
+   * log, use `operacao`, `status` e `erros`.
+   */
   readonly resposta: string;
   constructor(operacao: string, status: number, erros: readonly MensagemSefin[], resposta: string) {
     const lista = erros.map((e) => `${e.codigo ? e.codigo + ': ' : ''}${e.descricao}${e.complemento ? ` (${e.complemento})` : ''}`);

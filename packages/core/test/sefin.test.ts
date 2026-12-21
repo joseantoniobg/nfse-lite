@@ -314,6 +314,15 @@ test('substituição: emite a substituta e confere o e105102 que a SEFIN registr
   await assert.rejects(cliente.substituir(await dps()), RangeError);
 });
 
+test('substituição: falha de rede na conferência do e105102 não esconde a nota emitida', async () => {
+  const original = await cliente.emitir(await dps());
+  sim.falhar('GET /nfse', 'reset-antes'); // a consulta do evento não repete
+  const nova = await cliente.substituir(await dpsSubstituta(original.chaveAcesso));
+  assert.equal(nova.substituida, original.chaveAcesso);
+  assert.equal(nova.evento, null);
+  assert.ok(await cliente.consultarEvento(original.chaveAcesso, 105102));
+});
+
 test('substituição: evento na original que aponta para outra nota é recusado', async () => {
   const original = await cliente.emitir(await dps());
   sim.adulterarEvento = (xml) => xml.replace(/<chSubstituta>[0-9A-Z]{50}<\/chSubstituta>/, `<chSubstituta>${original.chaveAcesso}</chSubstituta>`);
