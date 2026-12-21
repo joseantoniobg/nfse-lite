@@ -1,0 +1,17 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+# certificados e chaves nunca entram no repositório
+*.pfx
+*.p12
+*.pem
+*.key
+*.crt
+certs/
+# documentos oficiais baixados (conferidos localmente, não redistribuídos)
+spec/raw/
+!.env.local.example
+# certificados falsos gerados pelos testes (scripts/gen-fixtures.sh)
+packages/core/test/fixtures/generated/
