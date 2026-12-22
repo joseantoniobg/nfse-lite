@@ -76,7 +76,7 @@ A SEFIN assina a NFS-e (`infNFSe`) e cada evento (`infEvento`). O cliente confer
 
 - **Estrutura estrita**, para não abrir brecha de *signature wrapping*. A raiz tem só o `inf*` e a `Signature`, nessa ordem. A `Reference` única aponta para o `Id` desse `inf*`, e as transformações são as da SEFIN. Assim, tudo o que o documento diz está dentro do que foi assinado.
 - **Criptografia:** o digest SHA-256 do elemento na forma canônica e a assinatura RSA-SHA256 (chave de 2048 bits ou mais) do `SignedInfo`. Como a SEFIN não devolve o XML em forma canônica (tags autofechadas, atributos fora de ordem, namespace redeclarado), o cliente lê o XML e o canonicaliza (C14N 1.0, inclusiva ou exclusiva, conferida contra o `xmllint` nos testes).
-- **Cadeia ICP-Brasil:** o certificado tem de chegar à raiz ICP-Brasil v5 pelas AC da SERPRO embutidas no SDK. O titular tem de ser ICP-Brasil, com CN no domínio `nfse.gov.br` (na produção restrita, `APP10449.PRODUCAORESTRITA.NFSE.GOV.BR`). Revogação (LCR/OCSP) não é consultada.
+- **Cadeia ICP-Brasil:** o certificado tem de chegar à raiz ICP-Brasil v5 pelas AC da SERPRO embutidas no SDK. O titular tem de ser ICP-Brasil, com CN no domínio `nfse.gov.br` (na produção restrita, `APP10449.PRODUCAORESTRITA.NFSE.GOV.BR`). A revogação não é consultada por padrão (veja abaixo).
 - **Validade dos certificados:**
   - nas respostas da emissão e do registro de evento, que são documentos novos, é avaliada agora;
   - nas consultas e no ADN, por padrão, é avaliada na data do processamento (`dhProc`), para que notas antigas, assinadas com um certificado já vencido, continuem valendo. Essa data é declarada pelo próprio documento: ela não protege contra uma chave da SEFIN vazada depois de vencida. Com `assinatura: { validade: 'agora' }`, tudo é avaliado na data atual, e um documento assinado com certificado vencido é recusado.
@@ -91,6 +91,25 @@ criarClienteSefin({ certificado, ambiente: 'producao', assinatura: { intermediar
 criarClienteSefin({ certificado, ambiente: 'producaoRestrita', url: mock.url, ca: mock.ca, assinatura: { raizes: [mock.ca] } }); // simulador
 criarClienteSefin({ certificado, ambiente: 'producaoRestrita', assinatura: false }); // desligada: só em teste controlado
 ```
+
+### Revogação (opcional)
+
+Com `assinatura: { revogacao: true }`, o cliente também confere se algum certificado da cadeia (o da SEFIN e o das AC intermediárias) foi revogado, nos endereços que o próprio certificado indica:
+
+- **LCR primeiro, OCSP de reserva.** A LCR é uma só por AC, então o cache serve a todos os certificados dela. Em 22/12/2026, as três LCR da cadeia da SEFIN somavam cerca de 13 KB, e o OCSP do SERPRO respondia `unauthorized` a qualquer pedido, inclusive do OpenSSL.
+- **Conferida de verdade:** a assinatura da LCR ou da resposta OCSP tem de ser da AC que emitiu o certificado, ou de um respondedor que ela autorizou (`OCSPSigning`). O pedido OCSP leva um nonce, e a resposta tem de devolvê-lo quando o traz. Fica de fora o que essa cadeia não usa: LCR delta, LCR indireta e pontos de distribuição parciais. LCR com extensão crítica desconhecida é recusada.
+- **Cache** até a próxima atualização declarada (`nextUpdate`), no máximo 24 horas. Falha não fica no cache.
+- **Falha fechada:** sem uma resposta válida de nenhuma fonte, ou com o certificado revogado antes da data avaliada (a mesma da validade: agora ou o `dhProc`), a conferência falha com `ErroAssinatura`. Ligar a revogação faz cada emissão depender também do repositório do SERPRO.
+- **Sob demanda:** o código (5,8 KB gzip) só é carregado quando a opção está ligada e fica fora do orçamento do caminho de emissão.
+
+```ts
+criarClienteSefin({ certificado, ambiente: 'producao', assinatura: { revogacao: true } });
+criarClienteSefin({ certificado, ambiente: 'producao', assinatura: { revogacao: { fontes: ['lcr'], timeoutMs: 3000 } } });
+// Proxy ou cache próprio: `buscar` recebe a URL e, no OCSP, o corpo do POST.
+criarClienteSefin({ certificado, ambiente: 'producao', assinatura: { revogacao: { buscar: (url, pedido) => meuFetch(url, pedido) } } });
+```
+
+O risco que ela cobre é pequeno, porque exige a chave da SEFIN vazada e alguém no meio do TLS. Por isso vem desligada.
 
 Com `assinatura: false`, o cliente não confere nada: uma nota ou evento falso que chegue por um TLS comprometido, ou por uma `url`/`ca` mal configurada, é aceito. Não desligue em produção.
 

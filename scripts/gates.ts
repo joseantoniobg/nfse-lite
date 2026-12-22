@@ -56,6 +56,7 @@ if (!bloqueios.length) ok(`zero dependências em core e mock (${imports} imports
 const ORCAMENTO_EMISSAO_GZ = 50 * 1024;
 const ORCAMENTO_RUNTIME_JS = 200 * 1024; // sem os dados carregados sob demanda (catálogo de erros)
 const ORCAMENTO_CATALOGO = 45 * 1024;
+const ORCAMENTO_REVOGACAO_GZ = 8 * 1024;
 const out = mkdtempSync(join(tmpdir(), 'nfse-lite-gate-'));
 try {
   execFileSync(join(raiz, 'node_modules', '.bin', 'tsc'), ['-p', core, '--outDir', out, '--declaration', 'false'], { stdio: 'pipe' });
@@ -65,9 +66,10 @@ try {
   const js = todos.filter((f) => !ehCatalogo(f));
   const runtime = js.reduce((s, f) => s + statSync(f).size, 0);
   // Caminho de emissão: o que cert, dps e sefin alcançam por import (estático ou
-  // dinâmico), menos o outro leiaute e o catálogo de erros, os dois sob demanda.
-  // Módulos fora da emissão (adn, erros) não contam.
-  const foraDaEmissao = (f: string) => /v1_01\.schema\.js$/.test(f) || ehCatalogo(f);
+  // dinâmico), menos o outro leiaute, o catálogo de erros e a revogação (opcional,
+  // `assinatura.revogacao`), os três sob demanda. Módulos fora da emissão (adn, erros) não contam.
+  const ehRevogacao = (f: string) => /sign[\\/]revogacao\.js$/.test(f);
+  const foraDaEmissao = (f: string) => /v1_01\.schema\.js$/.test(f) || ehCatalogo(f) || ehRevogacao(f);
   const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
   const caminho = (entradas: string[]) => {
     const alcancados = new Set<string>();
@@ -89,6 +91,11 @@ try {
   const e2 = caminho([...base, 'dps/montar.js']);
   (e2.gz <= ORCAMENTO_EMISSAO_GZ ? ok : bloqueia)(`caminho de emissão com o montador ${kb(e2.gz)} gzip, ${e2.n} módulos (orçamento ${kb(ORCAMENTO_EMISSAO_GZ)})`);
   (runtime <= ORCAMENTO_RUNTIME_JS ? ok : bloqueia)(`JS de runtime ${kb(runtime)} (orçamento ${kb(ORCAMENTO_RUNTIME_JS)})`);
+  // Fora do caminho só enquanto ninguém a importa de forma estática.
+  const estatica = js.filter((f) => /(?:^|[^.\w])(?:import|export)\s[^'"]*?from\s*['"][^'"]*revogacao\.js['"]/m.test(readFileSync(f, 'utf8')));
+  if (estatica.length) bloqueia(`revogação importada de forma estática em ${estatica.map((f) => relative(out, f)).join(', ')}`);
+  const revogacao = gzipSync(Buffer.concat(js.filter(ehRevogacao).map((f) => readFileSync(f)))).length;
+  (revogacao > 100 && revogacao <= ORCAMENTO_REVOGACAO_GZ ? ok : bloqueia)(`revogação (OCSP e LCR) ${kb(revogacao)} gzip, sob demanda (orçamento ${kb(ORCAMENTO_REVOGACAO_GZ)})`);
   (catalogo > 0 && catalogo <= ORCAMENTO_CATALOGO ? ok : bloqueia)(`catálogo de erros ${kb(catalogo)}, sob demanda (orçamento ${kb(ORCAMENTO_CATALOGO)})`);
 } catch (e) {
   bloqueia(`build falhou: ${(e as { stdout?: Buffer }).stdout?.toString().slice(0, 500) ?? e}`);
