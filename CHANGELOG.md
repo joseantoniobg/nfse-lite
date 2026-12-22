@@ -1,0 +1,33 @@
+# Changelog
+
+Mudanças relevantes para quem usa o `nfse-lite` e o `@nfse-lite/mock`. As versões seguem o [SemVer](https://semver.org/lang/pt-BR/). Até a 1.0, uma versão candidata (`rc`) ainda pode quebrar a API, e o que quebrar fica aqui.
+
+## 1.0.0-rc.0
+
+Primeira versão publicada.
+
+### nfse-lite
+
+- **`nfse-lite/cert`:** lê o certificado A1 (PKCS#12) só com o `node:crypto`, inclusive os arquivos no formato legado (RC2-40 e 3DES) que o Node sozinho não abre. Extrai o CNPJ, o CPF e o CPF do responsável dos campos ICP-Brasil e entrega a chave e o certificado prontos para o mTLS.
+- **`nfse-lite/dps`:**
+  - tipos e validação gerados dos XSDs oficiais dos leiautes 1.01 e 1.02 (NT 009, com o grupo IBS/CBS);
+  - XML escrito direto em forma canônica (C14N);
+  - assinatura XMLDSig com RSA-SHA256 por padrão, e RSA-SHA1 quando pedido;
+  - DPS e pedidos de evento.
+- **`nfse-lite/montar`:** monta a DPS 1.02 a partir de dados de negócio (Id, datas no fuso de Brasília, regime do Simples, valores com 2 casas). Antes de enviar, confere uma lista fechada de regras da SEFIN: o grupo IBS/CBS, o tomador, a retenção do ISSQN e a emissão no futuro.
+- **`nfse-lite/sefin`:**
+  - emissão idempotente: se a resposta se perde, o cliente consulta antes de reenviar e nunca duplica a nota;
+  - substituição, consultas, cancelamento e demais eventos;
+  - a assinatura da SEFIN é conferida em toda NFS-e e todo evento, até a raiz ICP-Brasil.
+- **`nfse-lite/adn`:** distribuição por NSU, eventos de uma NFS-e e parâmetros municipais (alíquotas, convênio, retenções).
+- **`nfse-lite/erros`:** os 616 códigos de rejeição da SEFIN e do ADN, gerados das planilhas oficiais, com a regra e o campo envolvido.
+- **`nfse-lite/regras`:** quando o grupo IBS/CBS é obrigatório, por data, hipótese e norma (Atos Conjuntos RFB/CGIBS nº 4 e nº 7/2026), em dados versionados.
+- **Erros tipados:**
+  - `ErroValidacao`: antes de enviar;
+  - `ErroSefin`: a SEFIN recusou;
+  - `ErroComunicacao` (e `ErroAssinatura`): sem resposta utilizável, com `enviado` dizendo se a nota pode existir.
+- **Tamanho:** zero dependências em runtime. O caminho de emissão tem 40,8 KB gzip, ou 46,3 KB com o montador.
+
+### @nfse-lite/mock
+
+- Simulador da SEFIN Nacional e do ADN com mTLS e assinatura real, imitando os comportamentos observados na produção restrita. Roda em código, pela CLI (`nfse-lite-mock`) ou no Docker. Sem dependências.

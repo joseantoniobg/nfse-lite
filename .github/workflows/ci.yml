@@ -29,6 +29,8 @@ jobs:
       - run: pnpm gates
       - name: exemplos do guia compilam contra o SDK
         run: pnpm exemplos
+      - name: pacotes como o npm os entrega
+        run: pnpm pacotes
   site:
     # Só compila e confere o site de documentação; publicar é manual (site/README.md).
     runs-on: ubuntu-latest

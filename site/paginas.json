@@ -1,0 +1,45 @@
+{
+  "$comentario": "Documentos do repositório publicados no site: caminho -> rota e título no menu. Usado por site/scripts/sincronizar.mjs e por scripts/empacotar.ts (links do README no npm). Os \"internos\" nunca são publicados nem ganham link do site ou do README do npm.",
+  "site": "https://nfse.jabg.com.br",
+  "internos": [
+    "docs/plano.md"
+  ],
+  "paginas": {
+    "docs/montar.md": {
+      "rota": "referencia/montar",
+      "menu": "Montador de DPS"
+    },
+    "docs/sefin.md": {
+      "rota": "referencia/sefin",
+      "menu": "SEFIN: emissão e eventos"
+    },
+    "docs/adn.md": {
+      "rota": "referencia/adn",
+      "menu": "ADN: distribuição e parâmetros"
+    },
+    "docs/regras.md": {
+      "rota": "referencia/regras",
+      "menu": "Regras do IBS/CBS"
+    },
+    "docs/erros.md": {
+      "rota": "referencia/erros",
+      "menu": "Catálogo de erros"
+    },
+    "docs/leiaute.md": {
+      "rota": "referencia/leiaute",
+      "menu": "Leiaute e validação"
+    },
+    "docs/bastidores.md": {
+      "rota": "bastidores",
+      "menu": "Bastidores: A1 e a 1ª NFS-e"
+    },
+    "packages/mock/README.md": {
+      "rota": "ferramentas/simulador",
+      "menu": "Simulador da SEFIN"
+    },
+    "packages/bench/README.md": {
+      "rota": "benchmark",
+      "menu": "Benchmark"
+    }
+  }
+}

@@ -12,8 +12,9 @@
     "test": "pnpm -r test",
     "fixtures": "bash scripts/gen-fixtures.sh",
     "gates": "node scripts/gates.ts",
-    "verificar": "pnpm typecheck && node tools/xsd-codegen/index.ts --conferir && node tools/catalogo-erros/index.ts --conferir && node packages/bench/src/grafico.ts --conferir && pnpm test && pnpm exemplos && pnpm gates",
-    "exemplos": "node scripts/exemplos.ts"
+    "verificar": "pnpm typecheck && node tools/xsd-codegen/index.ts --conferir && node tools/catalogo-erros/index.ts --conferir && node packages/bench/src/grafico.ts --conferir && pnpm test && pnpm exemplos && pnpm gates && pnpm pacotes",
+    "exemplos": "node scripts/exemplos.ts",
+    "pacotes": "node scripts/conferir-pacotes.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
