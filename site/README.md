@@ -1,6 +1,6 @@
 # Site de documentação
 
-Astro Starlight, servido por um Worker do Cloudflare em **https://nfse.jabg.com.br**. O `nfse.codinova.com.br` redireciona (301) para ele.
+Astro Starlight, servido por um Worker do Cloudflare em **https://nfse.jabg.com.br**. O `nfse.codinova.com.br` e o `nfse.dojose.com.br` redirecionam (301) para ele.
 
 ## Fonte única
 
@@ -19,4 +19,4 @@ npm run conferir-deploy   # wrangler deploy --dry-run
 npm run deploy            # publica: só à mão, com wrangler logado na conta do Cloudflare
 ```
 
-O CI compila e confere o site, mas não publica. Os domínios estão em `wrangler.jsonc` como *custom domains*; as duas zonas precisam estar na mesma conta do Cloudflare.
+O CI compila e confere o site, mas não publica. Os domínios estão em `wrangler.jsonc` como *custom domains*; as três zonas precisam estar na mesma conta do Cloudflare. Cada *custom domain* cria só o registro do próprio subdomínio: o e-mail e o resto de cada domínio não mudam.
