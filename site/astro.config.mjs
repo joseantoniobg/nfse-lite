@@ -43,7 +43,7 @@ export default defineConfig({
         },
       },
       sidebar: [
-        { label: 'Começando', items: [{ slug: 'guias/comecando' }] },
+        { label: 'Guias', items: [{ slug: 'guias/comecando' }, { slug: 'guias/migrar' }] },
         {
           label: 'Referência',
           items: [
