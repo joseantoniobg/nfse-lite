@@ -89,6 +89,8 @@ test('XML inválido é E1235, não exceção', () => {
     `<DPS xmlns="${NFSE}" xmlns:p="urn:p" xmlns:q="urn:p" p:a="1" q:a="2"/>`,
     `<DPS xmlns="${NFSE}"><a ${Array.from({ length: 300 }, (_, i) => `a${i}="1"`).join(' ')}/></DPS>`,
     `<DPS xmlns="${NFSE}">${'<a/>'.repeat(200_001)}</DPS>`,
+    `<DPS xmlns="${NFSE}"><a ${Array.from({ length: 70 }, (_, i) => `xmlns:p${i}="urn:${i}"`).join(' ')}/></DPS>`,
+    `<DPS xmlns="${NFSE}">${`<a xmlns:p="urn:p"/>`.repeat(1001)}</DPS>`,
   ])
     assert.equal(conferir(xml, 'DPS', 'infDPS')?.Codigo, 'E1235', xml.slice(0, 60));
 });

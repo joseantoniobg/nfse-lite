@@ -47,8 +47,8 @@ interface Elemento {
   local: string;
   uri: string;
   atributos: Atributo[];
-  /** Namespaces em escopo (prefixo, '' para o padrão → URI, '' para nenhum). */
-  escopo: Map<string, string>;
+  /** Namespaces em escopo (prefixo, '' para o padrão → URI, '' para nenhum); compartilhado com o pai quando o elemento não declara nenhum. */
+  escopo: ReadonlyMap<string, string>;
   filhos: No[];
   pai: Elemento | undefined;
 }
@@ -65,6 +65,9 @@ const PROIBIDO = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u;
 /** Limites contra entrada patológica (o corpo já é limitado a 10 MB). */
 const MAX_ATRIBUTOS = 256;
 const MAX_NOS = 200_000;
+const MAX_NS_ESCOPO = 64;
+const MAX_DECLARACOES = 1000;
+const ESCOPO_INICIAL: ReadonlyMap<string, string> = new Map([['xml', XML_NS]]);
 
 const ENTIDADES: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 function decodificar(s: string): string {
@@ -91,6 +94,7 @@ function ler(xml: string): Elemento {
   if (PROIBIDO.test(s)) invalido('caractere proibido no XML 1.0');
   let p = 0;
   let nos = 0;
+  let declaradas = 0;
   let raiz: Elemento | undefined;
   let atual: Elemento | undefined;
   const pilha: Elemento[] = [];
@@ -170,13 +174,21 @@ function ler(xml: string): Elemento {
       q = fim + 1;
     }
     const vazio = s.startsWith('/>', q);
-    const escopo = new Map(atual?.escopo ?? [['xml', XML_NS]]);
-    for (const [n, v] of brutos) {
-      if (n === 'xmlns') escopo.set('', v);
-      else if (n.startsWith('xmlns:')) {
-        if (!v) invalido('prefixo declarado com URI vazia');
-        escopo.set(n.slice(6), v);
+    // Sem declarações próprias, o elemento usa o mapa do pai (não copia).
+    const declaracoes = brutos.filter(([n]) => n === 'xmlns' || n.startsWith('xmlns:'));
+    let escopo = atual?.escopo ?? ESCOPO_INICIAL;
+    if (declaracoes.length) {
+      if ((declaradas += declaracoes.length) > MAX_DECLARACOES) invalido('declarações de namespace demais');
+      const novo = new Map(escopo);
+      for (const [n, v] of declaracoes) {
+        if (n === 'xmlns') novo.set('', v);
+        else {
+          if (!v) invalido('prefixo declarado com URI vazia');
+          novo.set(n.slice(6), v);
+        }
       }
+      if (novo.size > MAX_NS_ESCOPO) invalido('namespaces demais em escopo');
+      escopo = novo;
     }
     const [prefixo, local] = partes(nome);
     const uri = escopo.get(prefixo) ?? (prefixo ? invalido(`prefixo não declarado: ${prefixo}`) : '');
