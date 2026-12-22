@@ -17,6 +17,8 @@
   --nl-ciano: #22d3ee;
   --nl-violeta-suave: rgba(139, 92, 246, 0.35);
   --nl-degrade: linear-gradient(120deg, var(--nl-violeta) 0%, var(--nl-ciano) 100%);
+  /* Degradê dos botões, mais escuro: texto branco acima de 5:1 em toda a área. */
+  --nl-degrade-botao: linear-gradient(120deg, #6d28d9 0%, #0e7490 100%);
 
   --sl-font: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --sl-font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -217,7 +219,7 @@ site-search button[data-open-modal] {
   border-radius: 9999px;
 }
 .sl-link-button.primary {
-  background: var(--nl-degrade);
+  background: var(--nl-degrade-botao);
   border: 0;
   color: #fff;
   box-shadow: 0 10px 30px -12px rgba(139, 92, 246, 0.6);
