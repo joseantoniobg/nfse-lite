@@ -11,7 +11,7 @@ O código "antes" de cada seção vem dos [adaptadores do benchmark](https://git
 
 | Etapa | No nfse-lite |
 |---|---|
-| Certificado | `carregarCertificado` lê o .pfx uma vez, só com o `node:crypto` (inclusive os antigos em RC2), e o mesmo objeto serve para assinar e para o mTLS. |
+| Certificado | `carregarCertificado` lê o .pfx uma vez, sem dependências: `node:crypto` e, para os antigos em RC2, uma implementação própria em TypeScript. O mesmo objeto serve para assinar e para o mTLS. |
 | Montar a DPS | `montarDps` recebe dados de negócio e calcula o Id, as datas no fuso de Brasília e os campos derivados. Quem já monta o `infDPS` do leiaute pode passar o objeto direto ao `gerarDps`. |
 | Validar e assinar | `gerarDps('1.02', infDPS, { certificado })` valida contra os XSDs oficiais (validador gerado, sem WASM nem `xmllint`) e assina com RSA-SHA256. |
 | Emitir | `sefin.emitir(xml)` é idempotente: se a resposta se perde, o cliente consulta antes de reenviar e nunca duplica a nota. |
