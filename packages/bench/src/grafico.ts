@@ -1,9 +1,10 @@
 /**
  * Gráfico do benchmark: SVG estático gerado do resultado mais recente em
- * resultados/, para o README e o site. Quatro painéis de barras horizontais,
+ * resultados/, para o README e o site. Seis painéis de barras horizontais,
  * com a mesma ordem de SDKs em todos, escala linear a partir do zero e o valor
  * escrito ao lado de cada barra (num SVG estático, os rótulos fazem o papel da
- * tabela). O nfse-lite vai em azul; os demais em cinza, como contexto. Claro e
+ * tabela). O nfse-lite vai em violeta (o do site) e em negrito; os demais em
+ * cinza, como contexto. Claro e
  * escuro pelo prefers-color-scheme, com fundo próprio: a página (README, site)
  * pode estar num tema diferente do sistema, e o texto não pode sumir.
  *
@@ -48,10 +49,12 @@ const escapar = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').re
 
 interface Painel { titulo: string; nota: string; valor: (r: Resultado) => number | undefined; formato: (v: number) => string }
 const PAINEIS: Painel[] = [
+  { titulo: 'Pacotes instalados', nota: 'o SDK e a árvore de dependências, menor é melhor', valor: (r) => r.instalado.pacotes, formato: (v) => `${numero(v, 0)} ${v === 1 ? 'pacote' : 'pacotes'}` },
   { titulo: 'Tamanho instalado', nota: 'MB, menor é melhor', valor: (r) => r.instalado.bytes / 1048576, formato: (v) => `${numero(v, 1)} MB` },
   { titulo: 'Memória acima do piso do Node', nota: 'MB em 1.000 emissões, menor é melhor', valor: (r) => r.acimaDoPisoMb ?? undefined, formato: (v) => `${numero(v, 1)} MB` },
-  { titulo: 'Emissões por segundo', nota: 'contra o simulador, maior é melhor', valor: (r) => r.cenarios.emissoes?.emissoesPorSegundo.mediana, formato: (v) => numero(v, 0) },
   { titulo: 'Partida', nota: 'ms até a 1ª DPS assinada, menor é melhor', valor: (r) => r.cenarios.partida?.totalMs.mediana, formato: (v) => `${numero(v, 1)} ms` },
+  { titulo: 'DPS por segundo', nota: 'monta, valida, assina e compacta, maior é melhor', valor: (r) => r.cenarios.vazao?.opsPorSegundo.mediana, formato: (v) => numero(v, 0) },
+  { titulo: 'Emissões por segundo', nota: 'contra o simulador, maior é melhor', valor: (r) => r.cenarios.emissoes?.emissoesPorSegundo.mediana, formato: (v) => numero(v, 0) },
 ];
 
 export function gerar(arquivo: Arquivo): string {
@@ -112,8 +115,8 @@ export function gerar(arquivo: Arquivo): string {
 <style>
 text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;font-variant-numeric:tabular-nums}
 .titulo{font-size:15px;font-weight:600}.forte{font-weight:600}.cab{font-size:18px;font-weight:600}
-.fundo{fill:#ffffff;stroke:rgba(11,11,11,0.10)}.t1{fill:#191919}.t2{fill:#666666}.b1{fill:#257de0}.b0{fill:#858585}.eixo{stroke:#c2c2c2;stroke-width:1}
-@media (prefers-color-scheme:dark){.fundo{fill:#191919;stroke:rgba(255,255,255,0.10)}.t1{fill:#efefef}.t2{fill:#9c9c9c}.b1{fill:#338ced}.b0{fill:#666666}.eixo{stroke:#474747}}
+.fundo{fill:#ffffff;stroke:rgba(11,11,11,0.10)}.t1{fill:#191919}.t2{fill:#666666}.b1{fill:#7c3aed}.b0{fill:#858585}.eixo{stroke:#c2c2c2;stroke-width:1}
+@media (prefers-color-scheme:dark){.fundo{fill:#0f0f17;stroke:rgba(255,255,255,0.10)}.t1{fill:#ecedf5}.t2{fill:#9a9cb5}.b1{fill:#8b5cf6}.b0{fill:#5f5f6e}.eixo{stroke:#3a3a4a}}
 </style>
 <rect class="fundo" x="0.5" y="0.5" width="${L - 1}" height="${A - 1}" rx="8"/>
 <text class="t1 cab" x="${margem}" y="32">nfse-lite contra os SDKs de NFS-e Nacional para Node</text>

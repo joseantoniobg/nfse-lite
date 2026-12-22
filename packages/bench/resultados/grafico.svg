@@ -1,74 +1,75 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 568" width="960" height="568" role="img" aria-labelledby="titulo desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 812" width="960" height="812" role="img" aria-labelledby="titulo desc">
 <title id="titulo">Benchmark do nfse-lite contra os SDKs de NFS-e Nacional para Node</title>
-<desc id="desc">Tamanho instalado: nfse-lite 0,5 MB; @useinvio/nfse-sdk 5,1 MB; nfse-js 15,6 MB; open-nfse 32,8 MB; nfse-brazil-national 38,2 MB; nfse-nacional 60,4 MB. Memória acima do piso do Node: nfse-lite 7,5 MB; @useinvio/nfse-sdk sem medida; nfse-js 128,0 MB; open-nfse 114,7 MB; nfse-brazil-national 138,6 MB; nfse-nacional 148,7 MB. Emissões por segundo: nfse-lite 853; @useinvio/nfse-sdk sem medida; nfse-js 369; open-nfse 33; nfse-brazil-national 329; nfse-nacional 61. Partida: nfse-lite 14,7 ms; @useinvio/nfse-sdk 85,9 ms; nfse-js 78,9 ms; open-nfse 182,8 ms; nfse-brazil-national 124,7 ms; nfse-nacional 83,7 ms. Versões: nfse-lite 0.0.0, @useinvio/nfse-sdk 3.3.1, nfse-js 0.3.0, open-nfse 0.12.2, nfse-brazil-national 1.1.0, nfse-nacional 0.3.0.</desc>
+<desc id="desc">Pacotes instalados: nfse-lite 1 pacote; @useinvio/nfse-sdk 7 pacotes; nfse-js 18 pacotes; open-nfse 68 pacotes; nfse-brazil-national 106 pacotes; nfse-nacional 134 pacotes. Tamanho instalado: nfse-lite 0,5 MB; @useinvio/nfse-sdk 5,1 MB; nfse-js 15,6 MB; open-nfse 32,8 MB; nfse-brazil-national 38,2 MB; nfse-nacional 60,4 MB. Memória acima do piso do Node: nfse-lite 7,5 MB; @useinvio/nfse-sdk sem medida; nfse-js 128,0 MB; open-nfse 114,7 MB; nfse-brazil-national 138,6 MB; nfse-nacional 148,7 MB. Partida: nfse-lite 14,7 ms; @useinvio/nfse-sdk 85,9 ms; nfse-js 78,9 ms; open-nfse 182,8 ms; nfse-brazil-national 124,7 ms; nfse-nacional 83,7 ms. DPS por segundo: nfse-lite 2.696; @useinvio/nfse-sdk 521; nfse-js 875; open-nfse 35; nfse-brazil-national 489; nfse-nacional 943. Emissões por segundo: nfse-lite 853; @useinvio/nfse-sdk sem medida; nfse-js 369; open-nfse 33; nfse-brazil-national 329; nfse-nacional 61. Versões: nfse-lite 0.0.0, @useinvio/nfse-sdk 3.3.1, nfse-js 0.3.0, open-nfse 0.12.2, nfse-brazil-national 1.1.0, nfse-nacional 0.3.0.</desc>
 <style>
 text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;font-variant-numeric:tabular-nums}
 .titulo{font-size:15px;font-weight:600}.forte{font-weight:600}.cab{font-size:18px;font-weight:600}
-.fundo{fill:#ffffff;stroke:rgba(11,11,11,0.10)}.t1{fill:#191919}.t2{fill:#666666}.b1{fill:#257de0}.b0{fill:#858585}.eixo{stroke:#c2c2c2;stroke-width:1}
-@media (prefers-color-scheme:dark){.fundo{fill:#191919;stroke:rgba(255,255,255,0.10)}.t1{fill:#efefef}.t2{fill:#9c9c9c}.b1{fill:#338ced}.b0{fill:#666666}.eixo{stroke:#474747}}
+.fundo{fill:#ffffff;stroke:rgba(11,11,11,0.10)}.t1{fill:#191919}.t2{fill:#666666}.b1{fill:#7c3aed}.b0{fill:#858585}.eixo{stroke:#c2c2c2;stroke-width:1}
+@media (prefers-color-scheme:dark){.fundo{fill:#0f0f17;stroke:rgba(255,255,255,0.10)}.t1{fill:#ecedf5}.t2{fill:#9a9cb5}.b1{fill:#8b5cf6}.b0{fill:#5f5f6e}.eixo{stroke:#3a3a4a}}
 </style>
-<rect class="fundo" x="0.5" y="0.5" width="959" height="567" rx="8"/>
+<rect class="fundo" x="0.5" y="0.5" width="959" height="811" rx="8"/>
 <text class="t1 cab" x="24" y="32">nfse-lite contra os SDKs de NFS-e Nacional para Node</text>
-<text class="t1 titulo" x="24" y="82">Tamanho instalado</text>
-<text class="t2" x="24" y="100">MB, menor é melhor</text>
+<text class="t1 titulo" x="24" y="82">Pacotes instalados</text>
+<text class="t2" x="24" y="100">o SDK e a árvore de dependências, menor é melhor</text>
 <text class="t1 forte" x="164" y="126" text-anchor="end">nfse-lite</text>
 <path class="b1" d="M174,116h1.0a1,1 0 0 1 1,1v10a1,1 0 0 1 -1,1h-1.0z"/>
-<text class="t1 forte" x="182.0" y="126">0,5 MB</text>
+<text class="t1 forte" x="182.0" y="126">1 pacote</text>
 <text class="t2" x="164" y="152" text-anchor="end">@useinvio/nfse-sdk</text>
-<path class="b0" d="M174,142h14.5a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-14.5z"/>
-<text class="t2" x="198.5" y="152">5,1 MB</text>
+<path class="b0" d="M174,142h7.4a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-7.4z"/>
+<text class="t2" x="191.4" y="152">7 pacotes</text>
 <text class="t2" x="164" y="178" text-anchor="end">nfse-js</text>
-<path class="b0" d="M174,168h52.2a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-52.2z"/>
-<text class="t2" x="236.2" y="178">15,6 MB</text>
+<path class="b0" d="M174,168h25.3a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-25.3z"/>
+<text class="t2" x="209.3" y="178">18 pacotes</text>
 <text class="t2" x="164" y="204" text-anchor="end">open-nfse</text>
-<path class="b0" d="M174,194h114.4a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-114.4z"/>
-<text class="t2" x="298.4" y="204">32,8 MB</text>
+<path class="b0" d="M174,194h106.6a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-106.6z"/>
+<text class="t2" x="290.6" y="204">68 pacotes</text>
 <text class="t2" x="164" y="230" text-anchor="end">nfse-brazil-national</text>
-<path class="b0" d="M174,220h133.8a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-133.8z"/>
-<text class="t2" x="317.8" y="230">38,2 MB</text>
+<path class="b0" d="M174,220h168.4a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-168.4z"/>
+<text class="t2" x="352.4" y="230">106 pacotes</text>
 <text class="t2" x="164" y="256" text-anchor="end">nfse-nacional</text>
 <path class="b0" d="M174,246h214.0a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-214.0z"/>
-<text class="t2" x="398.0" y="256">60,4 MB</text>
+<text class="t2" x="398.0" y="256">134 pacotes</text>
 <line class="eixo" x1="174" x2="174" y1="110" y2="264"/>
-<text class="t1 titulo" x="504" y="82">Memória acima do piso do Node</text>
-<text class="t2" x="504" y="100">MB em 1.000 emissões, menor é melhor</text>
+<text class="t1 titulo" x="504" y="82">Tamanho instalado</text>
+<text class="t2" x="504" y="100">MB, menor é melhor</text>
 <text class="t1 forte" x="644" y="126" text-anchor="end">nfse-lite</text>
-<path class="b1" d="M654,116h7.0a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-7.0z"/>
-<text class="t1 forte" x="671.0" y="126">7,5 MB</text>
+<path class="b1" d="M654,116h1.0a1,1 0 0 1 1,1v10a1,1 0 0 1 -1,1h-1.0z"/>
+<text class="t1 forte" x="662.0" y="126">0,5 MB</text>
 <text class="t2" x="644" y="152" text-anchor="end">@useinvio/nfse-sdk</text>
-<text class="t2" x="658" y="152">não medido (veja a tabela)</text>
+<path class="b0" d="M654,142h14.5a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-14.5z"/>
+<text class="t2" x="678.5" y="152">5,1 MB</text>
 <text class="t2" x="644" y="178" text-anchor="end">nfse-js</text>
-<path class="b0" d="M654,168h183.6a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-183.6z"/>
-<text class="t2" x="847.6" y="178">128,0 MB</text>
+<path class="b0" d="M654,168h52.2a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-52.2z"/>
+<text class="t2" x="716.2" y="178">15,6 MB</text>
 <text class="t2" x="644" y="204" text-anchor="end">open-nfse</text>
-<path class="b0" d="M654,194h164.2a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-164.2z"/>
-<text class="t2" x="828.2" y="204">114,7 MB</text>
+<path class="b0" d="M654,194h114.4a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-114.4z"/>
+<text class="t2" x="778.4" y="204">32,8 MB</text>
 <text class="t2" x="644" y="230" text-anchor="end">nfse-brazil-national</text>
-<path class="b0" d="M654,220h199.2a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-199.2z"/>
-<text class="t2" x="863.2" y="230">138,6 MB</text>
+<path class="b0" d="M654,220h133.8a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-133.8z"/>
+<text class="t2" x="797.8" y="230">38,2 MB</text>
 <text class="t2" x="644" y="256" text-anchor="end">nfse-nacional</text>
 <path class="b0" d="M654,246h214.0a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-214.0z"/>
-<text class="t2" x="878.0" y="256">148,7 MB</text>
+<text class="t2" x="878.0" y="256">60,4 MB</text>
 <line class="eixo" x1="654" x2="654" y1="110" y2="264"/>
-<text class="t1 titulo" x="24" y="326">Emissões por segundo</text>
-<text class="t2" x="24" y="344">contra o simulador, maior é melhor</text>
+<text class="t1 titulo" x="24" y="326">Memória acima do piso do Node</text>
+<text class="t2" x="24" y="344">MB em 1.000 emissões, menor é melhor</text>
 <text class="t1 forte" x="164" y="370" text-anchor="end">nfse-lite</text>
-<path class="b1" d="M174,360h214.0a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-214.0z"/>
-<text class="t1 forte" x="398.0" y="370">853</text>
+<path class="b1" d="M174,360h7.0a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-7.0z"/>
+<text class="t1 forte" x="191.0" y="370">7,5 MB</text>
 <text class="t2" x="164" y="396" text-anchor="end">@useinvio/nfse-sdk</text>
 <text class="t2" x="178" y="396">não medido (veja a tabela)</text>
 <text class="t2" x="164" y="422" text-anchor="end">nfse-js</text>
-<path class="b0" d="M174,412h90.4a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-90.4z"/>
-<text class="t2" x="274.4" y="422">369</text>
+<path class="b0" d="M174,412h183.6a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-183.6z"/>
+<text class="t2" x="367.6" y="422">128,0 MB</text>
 <text class="t2" x="164" y="448" text-anchor="end">open-nfse</text>
-<path class="b0" d="M174,438h4.5a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-4.5z"/>
-<text class="t2" x="188.5" y="448">33</text>
+<path class="b0" d="M174,438h164.2a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-164.2z"/>
+<text class="t2" x="348.2" y="448">114,7 MB</text>
 <text class="t2" x="164" y="474" text-anchor="end">nfse-brazil-national</text>
-<path class="b0" d="M174,464h80.1a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-80.1z"/>
-<text class="t2" x="264.1" y="474">329</text>
+<path class="b0" d="M174,464h199.2a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-199.2z"/>
+<text class="t2" x="383.2" y="474">138,6 MB</text>
 <text class="t2" x="164" y="500" text-anchor="end">nfse-nacional</text>
-<path class="b0" d="M174,490h11.7a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-11.7z"/>
-<text class="t2" x="195.7" y="500">61</text>
+<path class="b0" d="M174,490h214.0a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-214.0z"/>
+<text class="t2" x="398.0" y="500">148,7 MB</text>
 <line class="eixo" x1="174" x2="174" y1="354" y2="508"/>
 <text class="t1 titulo" x="504" y="326">Partida</text>
 <text class="t2" x="504" y="344">ms até a 1ª DPS assinada, menor é melhor</text>
@@ -91,5 +92,46 @@ text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;fo
 <path class="b0" d="M654,490h95.8a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-95.8z"/>
 <text class="t2" x="759.8" y="500">83,7 ms</text>
 <line class="eixo" x1="654" x2="654" y1="354" y2="508"/>
-<text class="t2" x="24" y="552">Medianas de 10 rodadas, 1.000 emissões, Node 24.21.0, darwin-arm64, Apple M5 Pro, 22/12/2026. Método e números completos em packages/bench.</text>
+<text class="t1 titulo" x="24" y="570">DPS por segundo</text>
+<text class="t2" x="24" y="588">monta, valida, assina e compacta, maior é melhor</text>
+<text class="t1 forte" x="164" y="614" text-anchor="end">nfse-lite</text>
+<path class="b1" d="M174,604h214.0a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-214.0z"/>
+<text class="t1 forte" x="398.0" y="614">2.696</text>
+<text class="t2" x="164" y="640" text-anchor="end">@useinvio/nfse-sdk</text>
+<path class="b0" d="M174,630h38.1a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-38.1z"/>
+<text class="t2" x="222.1" y="640">521</text>
+<text class="t2" x="164" y="666" text-anchor="end">nfse-js</text>
+<path class="b0" d="M174,656h66.7a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-66.7z"/>
+<text class="t2" x="250.7" y="666">875</text>
+<text class="t2" x="164" y="692" text-anchor="end">open-nfse</text>
+<path class="b0" d="M174,682h1.4a1.4060076112913786,1.4060076112913786 0 0 1 1.4060076112913786,1.4060076112913786v9.187984777417242a1.4060076112913786,1.4060076112913786 0 0 1 -1.4060076112913786,1.4060076112913786h-1.4z"/>
+<text class="t2" x="182.8" y="692">35</text>
+<text class="t2" x="164" y="718" text-anchor="end">nfse-brazil-national</text>
+<path class="b0" d="M174,708h35.5a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-35.5z"/>
+<text class="t2" x="219.5" y="718">489</text>
+<text class="t2" x="164" y="744" text-anchor="end">nfse-nacional</text>
+<path class="b0" d="M174,734h72.2a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-72.2z"/>
+<text class="t2" x="256.2" y="744">943</text>
+<line class="eixo" x1="174" x2="174" y1="598" y2="752"/>
+<text class="t1 titulo" x="504" y="570">Emissões por segundo</text>
+<text class="t2" x="504" y="588">contra o simulador, maior é melhor</text>
+<text class="t1 forte" x="644" y="614" text-anchor="end">nfse-lite</text>
+<path class="b1" d="M654,604h214.0a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-214.0z"/>
+<text class="t1 forte" x="878.0" y="614">853</text>
+<text class="t2" x="644" y="640" text-anchor="end">@useinvio/nfse-sdk</text>
+<text class="t2" x="658" y="640">não medido (veja a tabela)</text>
+<text class="t2" x="644" y="666" text-anchor="end">nfse-js</text>
+<path class="b0" d="M654,656h90.4a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-90.4z"/>
+<text class="t2" x="754.4" y="666">369</text>
+<text class="t2" x="644" y="692" text-anchor="end">open-nfse</text>
+<path class="b0" d="M654,682h4.5a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-4.5z"/>
+<text class="t2" x="668.5" y="692">33</text>
+<text class="t2" x="644" y="718" text-anchor="end">nfse-brazil-national</text>
+<path class="b0" d="M654,708h80.1a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-80.1z"/>
+<text class="t2" x="744.1" y="718">329</text>
+<text class="t2" x="644" y="744" text-anchor="end">nfse-nacional</text>
+<path class="b0" d="M654,734h11.7a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-11.7z"/>
+<text class="t2" x="675.7" y="744">61</text>
+<line class="eixo" x1="654" x2="654" y1="598" y2="752"/>
+<text class="t2" x="24" y="796">Medianas de 10 rodadas, 1.000 emissões, Node 24.21.0, darwin-arm64, Apple M5 Pro, 22/12/2026. Método e números completos em packages/bench.</text>
 </svg>
