@@ -12,7 +12,10 @@ export default defineConfig({
       title: 'nfse-lite',
       description: 'SDK em TypeScript para a NFS-e Nacional, sem dependências em runtime e pronto para o IBS/CBS.',
       locales: { root: { label: 'Português', lang: 'pt-BR' } },
-      social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/joseantoniobg/nfse-lite' }],
+      social: [
+        { icon: 'github', label: 'GitHub', href: 'https://github.com/joseantoniobg/nfse-lite' },
+        { icon: 'npm', label: 'npm', href: 'https://www.npmjs.com/package/nfse-lite' },
+      ],
       lastUpdated: false,
       // Padrão visual do jabg.com.br: fontes servidas pelo próprio site (sem Google Fonts) e tema só escuro.
       customCss: [
