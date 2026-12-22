@@ -82,7 +82,10 @@ function decodificar(s: string): string {
   });
 }
 
-const NOME = /^[A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?$/;
+// NameStartChar e NameChar do XML 1.0 (5ª edição), sem ":" (NCName); o nome é NCName ou prefixo:NCName.
+const INICIO = 'A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD\\u{10000}-\\u{EFFFF}';
+const NCNAME = `[${INICIO}][${INICIO}\\-.0-9\\u00B7\\u0300-\\u036F\\u203F-\\u2040]*`;
+const NOME = new RegExp(`^${NCNAME}(?::${NCNAME})?$`, 'u');
 function partes(nome: string): [string, string] {
   if (!NOME.test(nome)) invalido(`nome inválido: ${nome}`);
   const i = nome.indexOf(':');

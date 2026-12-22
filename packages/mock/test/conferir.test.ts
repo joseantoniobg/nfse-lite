@@ -64,6 +64,18 @@ test('C14N inclusiva leva os namespaces herdados; a exclusiva, só os usados', (
   assert.equal(conferir(reassinar(montar(inclusiva, EXC)), 'DPS', 'infDPS')?.Codigo, 'E0714');
 });
 
+test('nomes e prefixos Unicode (XML 1.0) são aceitos', () => {
+  const xml = assinado('DPS', 'infDPS', ID, '<a></a>')
+    .replace(`<DPS xmlns="${NFSE}"`, `<ñ:DPS xmlns:ñ="${NFSE}"`)
+    .replace('</DPS>', '</ñ:DPS>')
+    .replace(`<infDPS Id=`, '<ñ:infDPS Id=')
+    .replace('</infDPS>', '</ñ:infDPS>');
+  // O infDPS canônico muda (prefixo ñ), então o digest não confere, mas o XML é lido: E0714, não E1235.
+  assert.equal(conferir(xml, 'DPS', 'infDPS')?.Codigo, 'E0714');
+  assert.equal(canonicaDe(`<ñ:r xmlns:ñ="urn:x"><ñ:ação·x/></ñ:r>`, 'r'), '<ñ:r xmlns:ñ="urn:x"><ñ:ação·x></ñ:ação·x></ñ:r>');
+  assert.equal(conferir(`<DPS xmlns="${NFSE}"><1a/></DPS>`, 'DPS', 'infDPS')?.Codigo, 'E1235');
+});
+
 test('pedido de evento: confere como a DPS', () => {
   const id = 'PRE' + '3'.repeat(50) + '101101';
   assert.equal(conferir(assinado('pedRegEvento', 'infPedReg', id, '<e101101></e101101>'), 'pedRegEvento', 'infPedReg'), undefined);
