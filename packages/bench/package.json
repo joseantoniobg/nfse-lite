@@ -1,0 +1,16 @@
+{
+  "name": "@nfse-lite/bench",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Benchmark público do nfse-lite contra os SDKs de NFS-e Nacional para Node.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "preparar": "node src/preparar.ts",
+    "bench": "node src/rodar.ts",
+    "test": "node --test 'test/**/*.test.ts'"
+  }
+}

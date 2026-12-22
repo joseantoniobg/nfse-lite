@@ -66,6 +66,8 @@ test('emite, consulta e cancela com qualquer certificado de cliente; sem certifi
     assert.match(gunzipSync(Buffer.from(r.json.nfseXmlGZipB64, 'base64')).toString(), new RegExp(`<infNFSe Id="NFS${chave}">.*${ID}`));
     assert.equal(r.json.idDps, `NFS${chave}`, 'como a real: idDps traz o Id da NFS-e');
     assert.equal((await chamar(mock.url, mock.ca, 'GET', `/dps/${ID.slice(3)}`)).json.chaveAcesso, chave);
+    for (const prefixo of ['/SefinNacional', '/API/SefinNacional', '/sefinNacional', '/v2'])
+      assert.equal((await chamar(mock.url, mock.ca, 'GET', `${prefixo}/dps/${ID.slice(3)}`)).json.chaveAcesso, chave, prefixo);
     assert.equal((await chamar(mock.url, mock.ca, 'GET', `/dps/${ID}`)).json.erro.codigo, 'E2400');
     assert.equal((await chamar(mock.url, mock.ca, 'POST', '/nfse', { dpsXmlGZipB64: gz(dps) })).json.erros[0].Codigo, 'E0014');
     // Sem certificado de cliente.
@@ -122,10 +124,13 @@ test('rotas de controle: falhar, rejeitar, estado, limpar; entradas inválidas s
     const dps = (n: number) => gz(`<DPS><infDPS Id="${ID.slice(0, -1)}${n}"/></DPS>`);
     assert.equal((await chamar(mock.url, mock.ca, 'POST', '/__mock/falhar', { rota: 'POST /nfse', falhas: ['503'] })).status, 204);
     assert.equal((await chamar(mock.url, mock.ca, 'POST', '/nfse', { dpsXmlGZipB64: dps(1) })).status, 503);
+    // A falha agendada para POST /nfse vale também com o prefixo oficial.
+    await chamar(mock.url, mock.ca, 'POST', '/__mock/falhar', { rota: 'POST /nfse', falhas: ['503'] });
+    assert.equal((await chamar(mock.url, mock.ca, 'POST', '/SefinNacional/nfse', { dpsXmlGZipB64: dps(1) })).status, 503);
     assert.equal((await chamar(mock.url, mock.ca, 'POST', '/__mock/rejeitar', { erros: [{ Codigo: 'E0187', Descricao: 'x' }], vezes: 1 })).status, 204);
     assert.equal((await chamar(mock.url, mock.ca, 'POST', '/nfse', { dpsXmlGZipB64: dps(2) })).json.erros[0].Codigo, 'E0187');
     assert.equal((await chamar(mock.url, mock.ca, 'POST', '/nfse', { dpsXmlGZipB64: dps(3) })).status, 201);
-    assert.deepEqual((await chamar(mock.url, mock.ca, 'GET', '/__mock/estado')).json, { notas: 1, eventos: 0, distribuidos: 1, chamadas: 6 });
+    assert.deepEqual((await chamar(mock.url, mock.ca, 'GET', '/__mock/estado')).json, { notas: 1, eventos: 0, distribuidos: 1, chamadas: 8 });
     assert.equal((await chamar(mock.url, mock.ca, 'POST', '/__mock/limpar')).status, 204);
     assert.equal((await chamar(mock.url, mock.ca, 'GET', '/__mock/estado')).json.notas, 0);
     for (const corpo of [{ rota: 'POST /nfse', falhas: ['explodir'] }, { rota: 'qualquer', falhas: ['503'] }, {}])

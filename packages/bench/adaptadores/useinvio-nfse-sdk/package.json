@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@useinvio/nfse-sdk": "3.3.1"
+  }
+}

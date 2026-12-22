@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "nfse-brazil-national": "1.1.0"
+  }
+}

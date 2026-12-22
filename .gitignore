@@ -18,3 +18,7 @@ packages/core/test/fixtures/generated/
 
 # saída dos scripts de spike (XMLs assinados com dados reais)
 spike-out/
+
+# benchmark: pacote do core empacotado e instalações dos adaptadores
+packages/core/nfse-lite.tgz
+packages/bench/adaptadores/*/node_modules/

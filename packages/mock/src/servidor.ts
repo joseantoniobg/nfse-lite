@@ -104,9 +104,13 @@ export interface Mock {
 
 function chaveFalsa(idDps: string, n: number): string {
   // 50 posições, no formato do leiaute: município (7), ambiente gerador (1),
-  // tipo de inscrição (1), inscrição (14), número (13), AAMM (4), 5 dígitos,
-  // código (4) e DV (1). O DV aqui não é calculado.
-  return idDps.slice(3, 10) + '2' + idDps.slice(10, 25) + String(n).padStart(13, '0') + '2612' + '00000' + 'SIMU' + '0';
+  // tipo de inscrição (1), inscrição (14), número (13), AAMM (4), código (9) e DV (1).
+  // Só dígitos, como as chaves reais, e DV por módulo 11 (pesos 2 a 9 da direita para a esquerda).
+  const corpo = idDps.slice(3, 10) + '2' + idDps.slice(10, 25) + String(n).padStart(13, '0') + '2612' + '000009999';
+  let soma = 0;
+  for (let i = 0; i < corpo.length; i++) soma += Number(corpo[corpo.length - 1 - i]) * ((i % 8) + 2);
+  const dv = 11 - (soma % 11);
+  return corpo + (dv >= 10 ? 0 : dv);
 }
 
 /** Inicia o mock. `mock.url` é o endereço base para os clientes SEFIN e ADN. */
@@ -201,7 +205,7 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
     const tribNac = campo(/<cTribNac>(\d{6})<\/cTribNac>/) ?? '010101';
     const dpsSemDecl = dps.replace(/^<\?xml[^>]*\?>/, '');
     return (
-      `<?xml version="1.0" encoding="utf-8"?><NFSe versao="1.02" xmlns="http://www.sped.fazenda.gov.br/nfse"><infNFSe Id="NFS${chave}">` +
+      `<?xml version="1.0" encoding="utf-8"?><NFSe versao="${versaoDe(dps)}" xmlns="http://www.sped.fazenda.gov.br/nfse"><infNFSe Id="NFS${chave}">` +
       `<xLocEmi>Município Simulado</xLocEmi><xLocPrestacao>Município Simulado</xLocPrestacao><nNFSe>${n}</nNFSe>` +
       `<cLocIncid>${cMun}</cLocIncid><xLocIncid>Município Simulado</xLocIncid><xTribNac>Serviço simulado ${tribNac}.</xTribNac>` +
       `<verAplic>nfse-lite-mock</verAplic><ambGer>2</ambGer><tpEmis>1</tpEmis><procEmi>1</procEmi><cStat>100</cStat>` +
@@ -217,8 +221,8 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
     const ped = pedido.replace(/^<\?xml[^>]*\?>/, '');
     const id = `EVT${chave}${tipo}001`;
     return (
-      `<evento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02"><infEvento Id="${id}"><verAplic>nfse-lite-mock</verAplic>` +
-      `<ambGer>2</ambGer><nSeqEvento>1</nSeqEvento><dhProc>${agoraBrasilia()}</dhProc><nDFSe>${sim.distribuidos.length + 1}</nDFSe>` +
+      `<evento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="${versaoDe(ped)}"><infEvento Id="${id}"><verAplic>nfse-lite-mock</verAplic>` +
+      `<ambGer>2</ambGer><nSeqEvento>001</nSeqEvento><dhProc>${agoraBrasilia()}</dhProc><nDFSe>${sim.distribuidos.length + 1}</nDFSe>` +
       `${ped}</infEvento>${assinatura(id)}</evento>`
     );
   }
@@ -252,7 +256,7 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
       // A SEFIN registra sozinha o cancelamento por substituição na original.
       const [, orig, cMotivo, xMotivo] = subst;
       const ped =
-        `<pedRegEvento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02"><infPedReg Id="PRE${orig}105102"><tpAmb>2</tpAmb>` +
+        `<pedRegEvento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="${versaoDe(dps)}"><infPedReg Id="PRE${orig}105102"><tpAmb>2</tpAmb>` +
         `<verAplic>ApiDps_v0.0.1</verAplic><dhEvento>${agoraBrasilia()}</dhEvento>${autor(orig!)}<chNFSe>${orig}</chNFSe>` +
         `<e105102><xDesc>Cancelamento de NFS-e por Substituição</xDesc>` +
         `<cMotivo>${cMotivo}</cMotivo>${xMotivo ? `<xMotivo>${xMotivo}</xMotivo>` : ''}<chSubstituta>${chave}</chSubstituta></e105102></infPedReg>` +
@@ -389,7 +393,7 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
 
   async function rotear(req: IncomingMessage, res: ServerResponse, falha: Falha | undefined, inscricao: string | undefined) {
     const url = new URL(req.url ?? '/', 'https://localhost');
-    const p = url.pathname.split('/').filter(Boolean);
+    const p = semPrefixo(url.pathname).split('/').filter(Boolean);
     let r: { status: number; corpo?: unknown };
 
     // O corpo é lido antes de falhar, para o cliente ver o pedido como enviado.
@@ -497,7 +501,9 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
       // CN ICP-Brasil: "RAZÃO SOCIAL:12345678000195" (ou ":CPF" num e-CPF).
       const cn = Array.isArray(peer.subject.CN) ? peer.subject.CN[0] : peer.subject.CN;
       const inscricao = /:(\d{11}|\d{14})$/.exec(cn ?? '')?.[1];
-      const i = agendadas.findIndex((a) => rota === a.rota || rota.startsWith(a.rota + '/'));
+      // Falhas agendadas casam com o caminho sem o prefixo oficial (POST /nfse vale para /SefinNacional/nfse).
+      const normal = `${req.method} ${semPrefixo(new URL(req.url ?? '/', 'https://localhost').pathname)}`;
+      const i = agendadas.findIndex((a) => normal === a.rota || normal.startsWith(a.rota + '/'));
       const falha = i >= 0 ? agendadas.splice(i, 1)[0]!.falha : undefined;
       rotear(req, res, falha, inscricao).catch((e: unknown) =>
         e instanceof ErroPedido ? json(res, e.status, { erro: e.message }) : json(res, 500, { erro: String(e) }),
@@ -515,6 +521,16 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
   const nomeUrl = host === '127.0.0.1' || host === '0.0.0.0' || host === '::' ? 'localhost' : host;
   sim.url = `https://${nomeUrl}:${(server.address() as AddressInfo).port}`;
   return sim;
+}
+
+/** Tira os prefixos dos endereços oficiais (/SefinNacional, /API/SefinNacional, /v2): o SDK pode usar a URL base inteira. */
+function semPrefixo(caminho: string): string {
+  return caminho.replace(/^\/(?:api\/sefinnacional|sefinnacional|v2)(?=\/|$)/i, '') || '/';
+}
+
+/** Versão do leiaute do documento recebido (atributo versao da raiz): a SEFIN responde na mesma. */
+function versaoDe(xml: string): string {
+  return /^(?:<\?xml[^>]*\?>)?\s*<(?:[\w.-]+:)?\w+\b[^>]*?\sversao=(["'])(1\.0[0-2])\1/.exec(xml)?.[2] ?? '1.02';
 }
 
 /**

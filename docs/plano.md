@@ -40,9 +40,9 @@ Downloads no último mês, pelo npm: `open-nfse` ~18,5 mil, `@useinvio/nfse-sdk`
 | Dependências em runtime | **0** | `package.json` |
 | Pacote principal instalado | ≤ 300 KB (medido em 21/12: 347 KB, dos quais 223 KB são tipos gerados com documentação; o runtime tem 108 KB) | soma dos bytes do `node_modules` |
 | Bundle do caminho "emitir" (min + gzip) | ≤ 50 KB | esbuild + metafile |
-| Cold start (`import` + carregar o certificado) | ≥ 3× mais rápido que a mediana dos concorrentes | `hyperfine` |
-| Memória para 1.000 emissões contra o mock | ≥ 3× menos RSS que a mediana | `process.memoryUsage()` + `--expose-gc` |
-| Vazão (montar + assinar + compactar a DPS) | ≥ 2× a mediana | `tinybench` |
+| Cold start (`import` + carregar o certificado) | ≥ 3× mais rápido que a mediana dos concorrentes (medido em 21/12, com a 1ª DPS: 5,9×) | `packages/bench`, processo novo por rodada |
+| Memória para 1.000 emissões contra o mock | ≥ 3× menos RSS que a mediana (medido em 21/12: 2,2×, 122 MB contra 273 MB; **ainda não atingida**) | `maxRSS` do processo, `--expose-gc` |
+| Vazão (montar + assinar + compactar a DPS) | ≥ 2× a mediana (medido em 21/12: 5,2×) | `packages/bench`, laço próprio com `performance.now()` |
 
 Se o spike mostrar que alguma meta é irreal, ajustamos o número e publicamos o resultado verdadeiro, com o mesmo método para todos.
 
@@ -168,6 +168,7 @@ Serve para três coisas: testes sem certificado real, CI determinístico e bench
 - **Métricas**: tamanho instalado, bundle, cold start, RSS e heap de pico, vazão.
 - **Justiça**: o escopo de cada SDK fica explícito na tabela (quem traz PDF, quem valida XSD). Medimos também "concorrente sem o PDF" quando der. Os concorrentes podem abrir PR corrigindo o próprio adaptador.
 - O resultado sai do CI (GitHub Actions), vira gráfico no README e fica num histórico por versão.
+- Entregue em 21/12/2026 (`packages/bench`, workflow `Benchmark`), com seis SDKs e isolamento por processo (sem container por enquanto). O `@useinvio/nfse-sdk` ficou fora das emissões, porque tem a URL fixa no código. O gráfico no README vem depois, quando houver histórico.
 
 ## 10. Cronograma (hipótese: ~2 h por dia útil, em paralelo ao Codinova Global)
 

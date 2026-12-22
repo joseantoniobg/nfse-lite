@@ -39,7 +39,27 @@ try {
 
 ## Por que mais um SDK?
 
-Os SDKs de NFS-e Nacional para Node ocupam de 4 a 75 MB instalados e dependem de node-forge, xml-crypto e libxml em WASM. O nfse-lite usa só o que já vem no Node (`node:crypto`, `node:https`, `node:zlib`). Cada afirmação de desempenho sai de um benchmark público e reproduzível.
+Os SDKs de NFS-e Nacional para Node ocupam de 5 a 60 MB instalados e dependem de node-forge, xml-crypto e libxml em WASM. O nfse-lite usa só o que já vem no Node (`node:crypto`, `node:https`, `node:zlib`). Cada afirmação de desempenho sai de um [benchmark público e reproduzível](packages/bench/README.md). Nele, cada SDK roda em processo próprio, faz a mesma nota contra o mesmo simulador com mTLS e está instalado do npm numa versão fixa:
+
+| SDK | Versão | Leiaute | Valida XSD | Instalado | Pacotes | Partida | DPS/s | Emissões/s | RSS de pico (1.000 emissões) |
+|---|---|---|---|---|---|---|---|---|---|
+| **nfse-lite** | 0.0.0 | 1.02 | validador gerado dos XSDs | **0,4 MB** | **1** | **15,6 ms** | **2.680** | **1.370** | **122 MB** |
+| @useinvio/nfse-sdk | 3.3.1 | 1.01 | libxml2-wasm | 5,1 MB | 7 | 87,6 ms | 516 | —¹ | —¹ |
+| nfse-js | 0.3.0 | 1.01 | não (opcional) | 15,6 MB | 18 | 83,9 ms | 851 | 422 | 262 MB |
+| open-nfse | 0.12.2 | 1.02 | xmllint-wasm | 32,8 MB | 68 | 197,1 ms | 31 | 32 | 239 MB |
+| nfse-brazil-national | 1.1.0 | 1.00 | não (opcional) | 38,2 MB | 106 | 156,2 ms | 469 | 354 | 284 MB |
+| nfse-nacional | 0.3.0 | 1.01 | Zod | 60,4 MB | 134 | 92,1 ms | 865 | 55 | 286 MB |
+
+Medianas de 10 rodadas, Node 24.21, macOS arm64 (Apple M5 Pro), 21/12/2026, à noite (horário de Brasília). Os p95, mínimos e máximos estão em [`packages/bench/resultados/2026-12-21-node24.json`](packages/bench/resultados/2026-12-21-node24.json). ¹ O `@useinvio/nfse-sdk` tem o endereço da SEFIN fixo no código.
+
+Contra a mediana dos concorrentes, o nfse-lite tem:
+
+- partida **5,9×** mais rápida;
+- **5,2×** mais DPS por segundo e **6,7×** mais emissões por segundo;
+- tamanho instalado **82×** menor;
+- RSS de pico **2,2×** menor.
+
+A meta do plano para o RSS era 3×; o ponto de partida é medir onde vão os 122 MB.
 
 Primeira medição, só da leitura do certificado A1, contra o node-forge ([detalhes](docs/s0-spike.md)):
 
