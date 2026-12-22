@@ -1,10 +1,12 @@
 // Spike da S0: monta uma DPS v1.02 mínima, assina com o assinador nativo e,
 // com --enviar, manda para a PRODUÇÃO RESTRITA (homologação, sem efeito fiscal).
 //
-//   node scripts/spike-emitir.ts [--enviar [--ciclo] [--substituir]] [--alg sha1|sha256] [--nacional] [--com-indop] [--sem-ibscbs] [--montar]
+//   node scripts/spike-emitir.ts [--enviar [--ciclo] [--substituir]] [--alg sha1|sha256] [--nacional] [--com-indop] [--sem-ibscbs] [--montar] [--revogacao]
 //
 // --substituir: depois de emitir, emite uma substituta (grupo subst), confere o
 // evento e105102 na original, reenvia a substituta e tenta substituir de novo.
+// --revogacao: confere também a revogação do certificado da SEFIN (LCR, com OCSP
+// de reserva) a cada resposta assinada.
 // --montar: monta a mesma DPS pelo montarDps, confere campo a campo contra a
 // montada à mão (imprime só os caminhos que divergirem) e envia a do montador.
 // --ciclo: depois de emitir, reenvia a mesma DPS (recuperação idempotente),
@@ -181,7 +183,11 @@ console.log({ id, alg, validarEAssinarMs: +assinarMs.toFixed(2), bytes: xml.leng
 
 if (!enviar) process.exit(0);
 
-const sefin = criarClienteSefin({ certificado: cert, ambiente: 'producaoRestrita' });
+const sefin = criarClienteSefin({
+  certificado: cert,
+  ambiente: 'producaoRestrita',
+  assinatura: { revogacao: process.argv.includes('--revogacao') },
+});
 const ms = (t: number) => Math.round(performance.now() - t);
 try {
   let t = performance.now();

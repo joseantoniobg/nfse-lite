@@ -4,7 +4,7 @@ SDK em TypeScript para a **NFS-e Nacional** (SEFIN Nacional e ADN), com **zero d
 
 **Documentação:** https://nfse.jabg.com.br
 
-> **Versão candidata `1.0.0-rc.0`** ([no npm](https://www.npmjs.com/package/nfse-lite): `npm install nfse-lite@next`). A 1.0 sai até 01/03/2027, a tempo do IBS/CBS. Até lá a API ainda pode mudar; o que muda fica no [CHANGELOG](CHANGELOG.md). Veja o [plano](docs/plano.md).
+> **Versão `1.0.0`** ([no npm](https://www.npmjs.com/package/nfse-lite): `npm install nfse-lite`), pronta para o IBS/CBS que entra em 01/03/2027. A API segue o SemVer: mudança que quebra só em versão major. O que muda fica no [CHANGELOG](CHANGELOG.md).
 
 ## Uso
 

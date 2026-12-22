@@ -1,6 +1,6 @@
 {
   "name": "@nfse-lite/mock",
-  "version": "1.0.0-rc.0",
+  "version": "1.0.0",
   "description": "Simulador da SEFIN Nacional e do ADN (NFS-e Nacional) com mTLS, para testes e benchmark. Sem dependências.",
   "keywords": [
     "nfse",
@@ -48,6 +48,6 @@
   },
   "publishConfig": {
     "access": "public",
-    "tag": "next"
+    "tag": "latest"
   }
 }

@@ -10,7 +10,7 @@ O nfse-lite fala com a **SEFIN Nacional** (emissão, consultas e eventos da NFS-
 Node.js 22 ou mais novo, em ESM. O pacote não tem dependências.
 
 ```sh
-npm install nfse-lite@next   # versão candidata 1.0.0-rc; a 1.0 sai até 01/03/2027
+npm install nfse-lite
 ```
 
 Cada parte é um subpath, para você carregar só o que usa:

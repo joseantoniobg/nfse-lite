@@ -1,6 +1,6 @@
 {
   "name": "nfse-lite",
-  "version": "1.0.0-rc.0",
+  "version": "1.0.0",
   "description": "SDK da NFS-e Nacional (SEFIN e ADN) sem dependências em runtime.",
   "keywords": [
     "nfse",
@@ -74,6 +74,6 @@
   },
   "publishConfig": {
     "access": "public",
-    "tag": "next"
+    "tag": "latest"
   }
 }

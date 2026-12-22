@@ -1,0 +1,94 @@
+name: Publicar
+# Prepara a versão no npm quando o mantenedor publica uma release no GitHub.
+# O CI só faz "npm stage publish", com trusted publishing (OIDC, sem token
+# guardado) e proveniência. A versão só vai ao ar quando o mantenedor a aprova
+# com 2FA ("npm stage approve"). A relação de confiança no npm permite só o
+# estágio, nunca o "npm publish" direto (docs/lancamento.md).
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+jobs:
+  # Tudo o que roda código do repositório e das dependências fica aqui, sem OIDC.
+  empacotar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # Sem cache: o que vai para o npm não pode depender de um cache que outro workflow gravou.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: tag igual à versão dos pacotes
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          for p in core mock; do
+            v=$(node -p "require('./packages/$p/package.json').version")
+            if [ "v$v" != "$TAG" ]; then echo "::error::packages/$p está em $v, a release é $TAG"; exit 1; fi
+          done
+      - run: sudo apt-get install -y --no-install-recommends libxml2-utils
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm fixtures
+      - run: pnpm verificar
+      # O prepack compila e monta README e LICENSE; o postpack restaura a árvore.
+      - name: npm pack
+        run: |
+          mkdir -p "$RUNNER_TEMP/pacotes"
+          for p in core mock; do
+            (cd "packages/$p" && npm pack --pack-destination "$RUNNER_TEMP/pacotes")
+          done
+          ls -l "$RUNNER_TEMP/pacotes"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pacotes
+          path: ${{ runner.temp }}/pacotes/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  # Um job por pacote: se um falhar, "Re-run failed jobs" refaz só ele. Este job
+  # tem o OIDC e não faz checkout nem instala dependências: só o npm fixado.
+  publicar:
+    needs: empacotar
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        pacote:
+          - { nome: nfse-lite, arquivo: nfse-lite }
+          - { nome: '@nfse-lite/mock', arquivo: nfse-lite-mock }
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: pacotes
+          path: pacotes
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      # "npm stage" e o OIDC precisam de um npm recente; a versão fica fixada.
+      - run: npm install -g --ignore-scripts npm@11.19.0 && npm --version
+      - name: npm stage publish
+        env:
+          TAG_RELEASE: ${{ github.event.release.tag_name }}
+          NOME: ${{ matrix.pacote.nome }}
+          ARQUIVO: ${{ matrix.pacote.arquivo }}
+        run: |
+          VERSAO="${TAG_RELEASE#v}"
+          case "$VERSAO" in *-*) TAG=next ;; *) TAG=latest ;; esac
+          if [ -n "$(npm view "$NOME@$VERSAO" version 2>/dev/null)" ]; then
+            echo "$NOME@$VERSAO já está publicado; nada a fazer." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          npm stage publish "pacotes/$ARQUIVO-$VERSAO.tgz" --provenance --access public --tag "$TAG"
+          echo "$NOME@$VERSAO preparado na tag $TAG. Aprove com: npm stage list $NOME, depois npm stage approve <id>." >> "$GITHUB_STEP_SUMMARY"
