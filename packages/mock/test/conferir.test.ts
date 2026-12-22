@@ -26,6 +26,11 @@ test('DPS assinada confere; sem assinatura é E0717; conteúdo, digest ou valor 
   const valor = /<SignatureValue>([^<]+)</.exec(ok)![1]!;
   const outroValor = ok.replace(valor, (valor[0] === 'A' ? 'B' : 'A') + valor.slice(1));
   assert.match(complemento(conferir(outroValor, 'DPS', 'infDPS')) ?? '', /SignatureValue/);
+  // Elemento fora do infDPS (não assinado), texto solto, ou ordem trocada.
+  assert.equal(codigo(conferir(ok.replace('<Signature', '<prest><xNome>Forjado</xNome></prest><Signature'), 'DPS', 'infDPS')), 'E0714');
+  assert.equal(codigo(conferir(ok.replace('<Signature', 'texto<Signature'), 'DPS', 'infDPS')), 'E0714');
+  const inf = ok.slice(ok.indexOf('<infDPS'), ok.indexOf('</infDPS>') + 9);
+  assert.equal(codigo(conferir(ok.replace(inf, '').replace('</DPS>', `${inf}</DPS>`), 'DPS', 'infDPS')), 'E0714');
   // Referência para outro Id, Signature duplicada, ou fora do lugar.
   assert.equal(codigo(conferir(ok.replace(`URI="#${ID}"`, 'URI="#outro"'), 'DPS', 'infDPS')), 'E0714');
   const sig = ok.slice(ok.indexOf('<Signature'), ok.lastIndexOf('</DPS>'));
@@ -43,6 +48,7 @@ test('o XML pode vir fora da forma canônica: declaração, autofechadas, aspas 
   const solto = `<infDPS   Id='${ID}' ><a c="x&#38;y"  b='1'/><t><![CDATA[<1 & 2>]]></t></infDPS>`;
   const xml = assinado('DPS', 'infDPS', ID, '', { canonico, xmlInf: solto });
   assert.ok(!('Codigo' in (conferir(`<?xml version="1.0" encoding="UTF-8"?>\r\n${xml}`, 'DPS', 'infDPS'))));
+  assert.ok(!('Codigo' in (conferir(`<?xml version='1.0' encoding='utf-8' standalone='yes' ?>${xml}`, 'DPS', 'infDPS'))));
   // Com prefixo no lugar do namespace padrão: a SEFIN recusa prefixo (E1228).
   const prefixado = xml.replace(`<DPS xmlns="${NFSE}"`, `<nf:DPS xmlns:nf="${NFSE}"`).replace('</DPS>', '</nf:DPS>').replace(`<infDPS `, '<nf:infDPS ').replace('</infDPS>', '</nf:infDPS>');
   assert.equal(codigo(conferir(prefixado, 'DPS', 'infDPS')), 'E1228');
@@ -110,6 +116,11 @@ test('XML inválido é E1235, não exceção', () => {
     `<DPS xmlns="${NFSE}"><a>\uD800</a></DPS>`,
     `<DPS xmlns="${NFSE}" xmlns:p="urn:p" xmlns:q="urn:p" p:a="1" q:a="2"/>`,
     `<DPS xmlns="${NFSE}"><a></ a></DPS>`,
+    `<?xml versão inválida?><DPS xmlns="${NFSE}"/>`,
+    `<?xml encoding="UTF-8"?><DPS xmlns="${NFSE}"/>`,
+    `<?xml version="1.0" standalone="talvez"?><DPS xmlns="${NFSE}"/>`,
+    `<?xml version="1.0" encoding="ISO-8859-1"?><DPS xmlns="${NFSE}"/>`,
+    `<?xml?><DPS xmlns="${NFSE}"/>`,
     `<DPS xmlns="${NFSE}" xmlns:xml="urn:outro"/>`,
     `<DPS xmlns="${NFSE}" xmlns:="urn:outro"/>`,
     `<DPS xmlns="${NFSE}" xmlns:xmlns="urn:outro"/>`,

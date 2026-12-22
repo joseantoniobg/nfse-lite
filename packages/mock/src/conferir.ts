@@ -93,6 +93,8 @@ const NCNAME_SO = new RegExp(`^${NCNAME}$`, 'u');
 const ESPACO = /[ \t\n]*/y;
 const NOME_TAG = /[^ \t\n/>]+/y;
 const ATRIBUTO = /([^ \t\n=/>]+)[ \t\n]*=[ \t\n]*(["'])/y;
+// XMLDecl do XML 1.0: version, encoding e standalone, nessa ordem.
+const DECLARACAO = /^<\?xml[ \t\n]+version[ \t\n]*=[ \t\n]*(["'])1\.[0-9]+\1(?:[ \t\n]+encoding[ \t\n]*=[ \t\n]*["']([A-Za-z][A-Za-z0-9._-]*)["'])?(?:[ \t\n]+standalone[ \t\n]*=[ \t\n]*(["'])(?:yes|no)\3)?[ \t\n]*\?>/;
 const PI = new RegExp(`^(${NCNAME}(?::${NCNAME})?)(?:[ \\t\\n]+([\\s\\S]*))?$`, 'u');
 function partes(nome: string): [string, string] {
   if (!NOME.test(nome)) invalido(`nome inválido: ${nome}`);
@@ -109,8 +111,12 @@ function ler(xml: string): Elemento {
   let raiz: Elemento | undefined;
   let atual: Elemento | undefined;
   const pilha: Elemento[] = [];
-  const decl = /^<\?xml[ \t\n][^?]*\?>/.exec(s);
-  if (decl) p = decl[0].length;
+  if (/^<\?xml[ \t\n?]/.test(s)) {
+    const decl = DECLARACAO.exec(s);
+    if (!decl) invalido('declaração XML mal formada');
+    if (decl![2] && !/^utf-8$/i.test(decl![2])) invalido(`codificação ${decl![2]}: só UTF-8`);
+    p = decl![0].length;
+  }
   while (p < s.length) {
     if (++nos > MAX_NOS) invalido('nós demais');
     const lt = s.indexOf('<', p);
@@ -406,7 +412,12 @@ export function conferir(xml: string, raiz: 'DPS' | 'pedRegEvento', inf: 'infDPS
   const sigs = dsig(r, 'Signature');
   if (!sigs.length) return { Codigo: 'E0717', Descricao: `A assinatura é obrigatória quando for enviado para o Web Service. É obrigatória a existência da assinatura ${doc} quando for enviado para Web Service.` };
   try {
-    const el = um(elementos(r).filter((f) => f.local === inf && f.uri === NFSE), inf);
+    // Estrutura do XSD: a raiz tem só o inf* e a Signature, nessa ordem (nada fora do que foi assinado).
+    const filhos = elementos(r);
+    if (filhos.length !== 2 || filhos[0]!.local !== inf || filhos[0]!.uri !== NFSE || filhos[1] !== sigs[0])
+      invalido(`a raiz ${raiz} deve ter só ${inf} seguido de Signature`);
+    if (r.filhos.some((f) => f.tipo === 'texto' && /[^ \t\n]/.test(f.valor))) invalido(`texto solto na raiz ${raiz}`);
+    const el = filhos[0]!;
     conferirAssinatura(el, um(sigs, 'Signature'));
     const tipo = elementos(el).find((f) => f.uri === NFSE && /^e\d{6}$/.test(f.local))?.local.slice(1);
     return { id: attr(el, 'Id')!, ...(tipo ? { tipoEvento: tipo } : {}) };
