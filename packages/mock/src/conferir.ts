@@ -23,6 +23,7 @@ const C14N: Record<string, { exclusiva: boolean; comentarios: boolean }> = {
   'http://www.w3.org/2001/10/xml-exc-c14n#': { exclusiva: true, comentarios: false },
   'http://www.w3.org/2001/10/xml-exc-c14n#WithComments': { exclusiva: true, comentarios: true },
 };
+const TIPOS_EVENTO = new Set(['101101', '101103', '105102', '105104', '105105', '202201', '202205', '203202', '203206', '204203', '204207', '205204', '205208', '305101', '305102', '305103']);
 const ENVELOPED = 'http://www.w3.org/2000/09/xmldsig#enveloped-signature';
 const ASSINATURA: Record<string, string> = {
   'http://www.w3.org/2000/09/xmldsig#rsa-sha1': 'sha1',
@@ -425,8 +426,12 @@ export function conferir(xml: string, raiz: 'DPS' | 'pedRegEvento', inf: 'infDPS
     if (r.filhos.some((f) => f.tipo === 'texto' && /[^ \t\n]/.test(f.valor))) invalido(`texto solto na raiz ${raiz}`);
     const el = filhos[0]!;
     conferirAssinatura(el, um(sigs, 'Signature'));
-    const tipo = elementos(el).find((f) => f.uri === NFSE && /^e\d{6}$/.test(f.local))?.local.slice(1);
-    return { id: attr(el, 'Id')!, ...(tipo ? { tipoEvento: tipo } : {}) };
+    if (raiz === 'DPS') return { id: attr(el, 'Id')! };
+    // Exatamente um evento, da lista fechada do XSD (spec/xsd, iguais na 1.01 e na 1.02).
+    const eventos = elementos(el).filter((f) => /^e\d{6}$/.test(f.local));
+    const tipo = eventos.length === 1 && eventos[0]!.uri === NFSE && TIPOS_EVENTO.has(eventos[0]!.local.slice(1)) ? eventos[0]!.local.slice(1) : undefined;
+    if (!tipo) return { Codigo: 'E1235', Descricao: 'Falha no schema XML', Complemento: `o infPedReg deve ter um evento do leiaute (${eventos.map((e) => e.local).join(', ') || 'nenhum'})` };
+    return { id: attr(el, 'Id')!, tipoEvento: tipo };
   } catch (e) {
     if (!(e instanceof XmlInvalido)) throw e;
     return { Codigo: 'E0714', Descricao: 'Arquivo enviado com erro na assinatura.', Complemento: e.message };

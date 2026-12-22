@@ -95,6 +95,8 @@ test('nomes e prefixos Unicode (XML 1.0) são aceitos', () => {
 test('pedido de evento: confere como a DPS', () => {
   const id = 'PRE' + '3'.repeat(50) + '101101';
   assert.deepEqual(conferir(assinado('pedRegEvento', 'infPedReg', id, '<e101101></e101101>'), 'pedRegEvento', 'infPedReg'), { id, tipoEvento: '101101' });
+  for (const corpo of ['<e999999></e999999>', '', '<e101101></e101101><e105102></e105102>'])
+    assert.equal(codigo(conferir(assinado('pedRegEvento', 'infPedReg', id, corpo), 'pedRegEvento', 'infPedReg')), 'E1235', corpo);
   assert.equal(codigo(conferir(`<pedRegEvento xmlns="${NFSE}"><infPedReg Id="${id}"></infPedReg></pedRegEvento>`, 'pedRegEvento', 'infPedReg')), 'E0717');
 });
 
