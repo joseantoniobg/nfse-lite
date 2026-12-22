@@ -21,7 +21,7 @@ Passos para publicar uma versão. Os passos marcados com **(externo)** tornam al
    - `npm login`, e conferir com `npm whoami` e `npm org ls nfse-lite`;
    - em `packages/core` e depois em `packages/mock`: `npm publish --tag next`. Sem `--otp`: o CLI abre a confirmação no navegador. O `prepack` monta o pacote, e o `postpack` restaura a árvore.
 
-   Passe `--tag next` mesmo com o `publishConfig`: o npm 11 anunciou `latest` sem ele. Na 1.0, publique com `--tag latest`. Na primeira publicação de um pacote, o registro também aponta a `latest` para a versão, porque ela é a única.
+   Passe `--tag next` mesmo com o `publishConfig`: o npm 11 anunciou `latest` sem ele. Na 1.0, publique com `--tag latest`. Na primeira publicação (22/12/2026), o registro também apontou a `latest` para a rc nos dois pacotes. Confira sempre com `npm view <pacote> dist-tags`.
 
    O registro responde `202` e segura a versão por alguns minutos antes de liberá-la. Nesse tempo, `npm view` mostra só um `0.0.0-stage` ("placeholder for staged publishing").
 4. **(externo) Tag e release:** `git tag v<versão> && git push origin v<versão>`, e depois `gh release create v<versão> --prerelease --notes-file <trecho do CHANGELOG>`. A tag também dispara o workflow do benchmark.
