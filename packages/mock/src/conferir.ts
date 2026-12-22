@@ -59,6 +59,13 @@ const invalido = (m: string): never => {
   throw new XmlInvalido(m);
 };
 
+/** Produção Char do XML 1.0. */
+const charXml = (cp: number) => cp === 0x9 || cp === 0xa || cp === 0xd || (cp >= 0x20 && cp <= 0xd7ff) || (cp >= 0xe000 && cp <= 0xfffd) || (cp >= 0x10000 && cp <= 0x10ffff);
+const PROIBIDO = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u;
+/** Limites contra entrada patológica (o corpo já é limitado a 10 MB). */
+const MAX_ATRIBUTOS = 256;
+const MAX_NOS = 200_000;
+
 const ENTIDADES: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 function decodificar(s: string): string {
   return s.replace(/&([^;&\s]*);?/g, (todo, nome: string) => {
@@ -67,7 +74,7 @@ function decodificar(s: string): string {
     const m = /^#(?:x([0-9a-fA-F]+)|([0-9]+))$/.exec(nome);
     if (!m) return invalido(`entidade desconhecida &${nome};`);
     const cp = m[1] !== undefined ? parseInt(m[1], 16) : Number(m[2]);
-    if (cp > 0x10ffff || cp === 0) return invalido('referência de caractere inválida');
+    if (!charXml(cp)) return invalido('referência a caractere proibido no XML 1.0');
     return String.fromCodePoint(cp);
   });
 }
@@ -81,13 +88,16 @@ function partes(nome: string): [string, string] {
 
 function ler(xml: string): Elemento {
   const s = xml.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  if (PROIBIDO.test(s)) invalido('caractere proibido no XML 1.0');
   let p = 0;
+  let nos = 0;
   let raiz: Elemento | undefined;
   let atual: Elemento | undefined;
   const pilha: Elemento[] = [];
   const decl = /^<\?xml\s[^?]*\?>/.exec(s);
   if (decl) p = decl[0].length;
   while (p < s.length) {
+    if (++nos > MAX_NOS) invalido('nós demais');
     const lt = s.indexOf('<', p);
     const texto = s.slice(p, lt < 0 ? s.length : lt);
     if (texto) {
@@ -141,6 +151,7 @@ function ler(xml: string): Elemento {
     const nome = m[0];
     let q = inicio + nome.length;
     const brutos: [string, string][] = [];
+    const vistos = new Set<string>();
     for (;;) {
       const espaco = /^\s*/.exec(s.slice(q, q + 1024))![0].length;
       q += espaco;
@@ -152,7 +163,8 @@ function ler(xml: string): Elemento {
       if (fim < 0) invalido('valor de atributo sem fim');
       const bruto = s.slice(q + a[0].length, fim);
       if (bruto.includes('<')) invalido('< em valor de atributo');
-      if (brutos.some(([n]) => n === a[1])) invalido(`atributo repetido: ${a[1]}`);
+      if (vistos.has(a[1]!)) invalido(`atributo repetido: ${a[1]}`);
+      if (vistos.add(a[1]!).size > MAX_ATRIBUTOS) invalido('atributos demais num elemento');
       // Normalização de valor de atributo (XML 1.0, 3.3.3): espaço literal vira espaço; referências ficam.
       brutos.push([a[1]!, decodificar(bruto.replace(/[\t\n]/g, ' '))]);
       q = fim + 1;
@@ -169,11 +181,13 @@ function ler(xml: string): Elemento {
     const [prefixo, local] = partes(nome);
     const uri = escopo.get(prefixo) ?? (prefixo ? invalido(`prefixo não declarado: ${prefixo}`) : '');
     const atributos: Atributo[] = [];
+    const expandidos = new Set<string>();
     for (const [n, v] of brutos) {
       if (n === 'xmlns' || n.startsWith('xmlns:')) continue;
       const [ap, al] = partes(n);
       const auri = ap ? (escopo.get(ap) ?? invalido(`prefixo não declarado: ${ap}`)) : '';
-      if (atributos.some((x) => x.local === al && x.uri === auri)) invalido(`atributo repetido: ${n}`);
+      if (expandidos.has(`${auri}\n${al}`)) invalido(`atributo repetido: ${n}`);
+      expandidos.add(`${auri}\n${al}`);
       atributos.push({ nome: n, prefixo: ap, local: al, uri: auri, valor: v });
     }
     const el: Elemento = { tipo: 'el', nome, prefixo, local, uri, atributos, escopo, filhos: [], pai: atual };
