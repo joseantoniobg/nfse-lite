@@ -2,9 +2,9 @@
 
 Mudanças relevantes para quem usa o `nfse-lite` e o `@nfse-lite/mock`. As versões seguem o [SemVer](https://semver.org/lang/pt-BR/). Até a 1.0, uma versão candidata (`rc`) ainda pode quebrar a API, e o que quebrar fica aqui.
 
-## 1.0.0-rc.0
+## 1.0.0-rc.0 (22/12/2026)
 
-Primeira versão publicada.
+Primeira versão publicada no npm: [`nfse-lite`](https://www.npmjs.com/package/nfse-lite) e [`@nfse-lite/mock`](https://www.npmjs.com/package/@nfse-lite/mock), na tag `next`.
 
 ### nfse-lite
 

@@ -29,7 +29,7 @@
     "node": ">=22"
   },
   "bin": {
-    "nfse-lite-mock": "./dist/cli.js"
+    "nfse-lite-mock": "dist/cli.js"
   },
   "exports": {
     ".": {
