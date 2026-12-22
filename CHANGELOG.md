@@ -2,6 +2,12 @@
 
 Mudanças relevantes para quem usa o `nfse-lite` e o `@nfse-lite/mock`. As versões seguem o [SemVer](https://semver.org/lang/pt-BR/). Até a 1.0, uma versão candidata (`rc`) ainda pode quebrar a API, e o que quebrar fica aqui.
 
+## Próxima versão
+
+### nfse-lite
+
+- **Revogação opcional** dos certificados que assinam as respostas da SEFIN e do ADN (`assinatura: { revogacao: true }`): LCR e OCSP, sem dependências, com cache e falha fechada. Desligada por padrão. Veja a [referência da SEFIN](docs/sefin.md#revogação-opcional).
+
 ## 1.0.0-rc.0 (22/12/2026)
 
 Primeira versão publicada no npm: [`nfse-lite`](https://www.npmjs.com/package/nfse-lite) e [`@nfse-lite/mock`](https://www.npmjs.com/package/@nfse-lite/mock), na tag `next`.

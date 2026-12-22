@@ -9,6 +9,7 @@ import { chaveDoId, idDoElemento, marcacaoSimples, ocorrencias } from '../xml/id
 
 export { ErroAssinatura, ErroComunicacao, ErroSefin, type MensagemSefin } from './erros.ts';
 export type { CertificadoConfiavel, OpcoesAssinatura } from '../sign/confianca.ts';
+export type { BuscarRevogacao, FonteRevogacao, OpcoesRevogacao } from '../sign/revogacao.ts';
 export { compactar, descompactar } from './http.ts';
 
 export type Ambiente = 'producao' | 'producaoRestrita';

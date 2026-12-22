@@ -95,5 +95,95 @@ cat > manifest.json <<JSON
   "fingerprint256": "$($OPENSSL x509 -in leaf.crt -noout -fingerprint -sha256 | cut -d= -f2)"
 }
 JSON
+
+# Revogação (LCR e OCSP), numa cadeia própria: raiz -> AC intermediária -> folhas.
+# A LCR e as respostas OCSP saem do próprio OpenSSL (`openssl ca` e `openssl
+# ocsp`), uma implementação independente da do SDK. Os endereços nas extensões
+# são fictícios: os testes respondem por eles.
+mkdir -p revogacao && (
+  cd revogacao
+  cat > ca.cnf <<'CNF'
+[ca]
+default_ca = ac
+[ac]
+dir = .
+database = $dir/index.txt
+new_certs_dir = $dir/emitidos
+serial = $dir/serial
+crlnumber = $dir/crlnumber
+default_md = sha256
+default_days = 3650
+default_crl_days = 3650
+policy = livre
+unique_subject = no
+copy_extensions = none
+[livre]
+commonName = supplied
+[raiz]
+basicConstraints = critical,CA:TRUE
+keyUsage = critical,keyCertSign,cRLSign
+[inter]
+basicConstraints = critical,CA:TRUE,pathlen:0
+keyUsage = critical,keyCertSign,cRLSign
+crlDistributionPoints = URI:http://lcr.teste/raiz.crl
+[folha]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature
+authorityInfoAccess = OCSP;URI:http://ocsp.teste/inter
+crlDistributionPoints = URI:http://lcr.teste/inter.crl
+[folha-gemea]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature
+crlDistributionPoints = URI:http://lcr.teste/gemea.crl
+[respondedor]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature
+extendedKeyUsage = OCSPSigning
+CNF
+  novo() { rm -rf emitidos index.txt* serial* crlnumber*; mkdir emitidos; : > index.txt; echo 1000 > serial; echo 1000 > crlnumber; }
+  emitir() { # nome cn ac seção
+    $OPENSSL req -newkey rsa:2048 -nodes -keyout "$1.key" -out "$1.csr" -subj "/CN=$2" 2>/dev/null
+    $OPENSSL ca -batch -config ca.cnf -cert "$3.crt" -keyfile "$3.key" -in "$1.csr" -out "$1.crt" -extensions "$4" -notext 2>/dev/null
+    rm -f "$1.csr"
+  }
+  $OPENSSL req -x509 -newkey rsa:2048 -nodes -keyout raiz.key -out raiz.crt -days 3650 -subj "/CN=RAIZ DE TESTE DA REVOGACAO" \
+    -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" 2>/dev/null
+  novo
+  emitir inter "AC INTERMEDIARIA DE TESTE" raiz inter
+  $OPENSSL ca -gencrl -config ca.cnf -cert raiz.crt -keyfile raiz.key -out raiz.crl.pem 2>/dev/null
+  novo
+  emitir bom bom.nfse.gov.br inter folha
+  emitir revogado revogado.nfse.gov.br inter folha
+  emitir respondedor "RESPONDEDOR OCSP DE TESTE" inter respondedor
+  $OPENSSL ca -config ca.cnf -cert inter.crt -keyfile inter.key -revoke revogado.crt -crl_reason keyCompromise 2>/dev/null
+  $OPENSSL ca -gencrl -config ca.cnf -cert inter.crt -keyfile inter.key -out inter.crl.pem 2>/dev/null
+  # Emitido pela AC, mas fora do índice: o OCSP responde "unknown".
+  $OPENSSL req -newkey rsa:2048 -nodes -keyout desconhecido.key -out desconhecido.csr -subj "/CN=desconhecido.nfse.gov.br" 2>/dev/null
+  $OPENSSL x509 -req -in desconhecido.csr -CA inter.crt -CAkey inter.key -set_serial 0x7777 -days 3650 \
+    -extfile ca.cnf -extensions folha -out desconhecido.crt 2>/dev/null
+  rm -f desconhecido.csr
+  # AC gêmea: mesmo DN da intermediária, outra chave; a folha dela tem o mesmo
+  # número de série da "bom" e está revogada (o cache não pode confundir as duas).
+  cp index.txt index-inter.txt && cp serial serial-inter
+  novo
+  emitir gemea "AC INTERMEDIARIA DE TESTE" raiz inter
+  novo
+  emitir gemeo gemeo.nfse.gov.br gemea folha-gemea
+  $OPENSSL ca -config ca.cnf -cert gemea.crt -keyfile gemea.key -revoke gemeo.crt -crl_reason keyCompromise 2>/dev/null
+  $OPENSSL ca -gencrl -config ca.cnf -cert gemea.crt -keyfile gemea.key -out gemea.crl.pem 2>/dev/null
+  mv index-inter.txt index.txt && rm -f index.txt.attr serial-inter
+  for c in raiz inter gemea; do $OPENSSL crl -in "$c.crl.pem" -outform DER -out "$c.crl"; rm "$c.crl.pem"; done
+  for c in bom revogado desconhecido; do
+    $OPENSSL ocsp -issuer inter.crt -cert "$c.crt" -no_nonce -reqout "req-$c.der" 2>/dev/null
+    $OPENSSL ocsp -index index.txt -CA inter.crt -rsigner respondedor.crt -rkey respondedor.key -reqin "req-$c.der" \
+      -ndays 3650 -respout "ocsp-$c.der" 2>/dev/null
+  done
+  # Assinada pela própria AC, sem respondedor delegado.
+  $OPENSSL ocsp -index index.txt -CA inter.crt -rsigner inter.crt -rkey inter.key -reqin req-bom.der -ndays 3650 -respout ocsp-bom-ac.der 2>/dev/null
+  # Assinada por quem não pode: a folha "bom", que não tem o OCSPSigning.
+  $OPENSSL ocsp -index index.txt -CA inter.crt -rsigner bom.crt -rkey bom.key -reqin req-revogado.der -ndays 3650 -respout ocsp-intruso.der 2>/dev/null
+  # index.txt fica: os testes respondem OCSP com ele pelo próprio OpenSSL (com o nonce do pedido).
+  rm -rf emitidos serial* crlnumber* req-*.der index.txt.old index.txt.attr.old
+)
 rm -f leaf.csr ecpf.csr ca.srl
 echo "fixtures em $OUT: $(ls *.pfx | wc -l | tr -d ' ') arquivos .pfx"

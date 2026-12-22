@@ -169,7 +169,7 @@ Serve para três coisas: testes sem certificado real, CI determinístico e bench
 - **Métricas**: tamanho instalado, bundle, cold start, RSS e heap de pico, vazão.
 - **Justiça**: o escopo de cada SDK fica explícito na tabela (quem traz PDF, quem valida XSD). Medimos também "concorrente sem o PDF" quando der. Os concorrentes podem abrir PR corrigindo o próprio adaptador.
 - O resultado sai do CI (GitHub Actions), vira gráfico no README e fica num histórico por versão.
-- Entregue em 21/12/2026 (`packages/bench`, workflow `Benchmark`), com seis SDKs e isolamento por processo (sem container por enquanto). O `@useinvio/nfse-sdk` ficou fora das emissões, porque tem a URL fixa no código. O gráfico no README vem depois, quando houver histórico.
+- Entregue em 21/12/2026 (`packages/bench`, workflow `Benchmark`), com seis SDKs e isolamento por processo (sem container por enquanto). O `@useinvio/nfse-sdk` ficou fora das emissões, porque tem a URL fixa no código. O gráfico entrou no README e no site em 22/12/2026 (`pnpm grafico`, gerado do último resultado).
 
 ## 10. Cronograma (hipótese: ~2 h por dia útil, em paralelo ao Codinova Global)
 
@@ -181,7 +181,7 @@ Serve para três coisas: testes sem certificado real, CI determinístico e bench
 | S4 | 26/01 – 01/02 | Codegen XSD → validadores + suíte de conformidade contra o `xmllint` | "Trocando 5 MB de WASM por validadores gerados" |
 | S5 | 02/02 – 08/02 | Mock SEFIN (Docker + npm) e o benchmark rodando no CI | Primeiro gráfico do benchmark |
 | S6 | 09/02 – 15/02 | Regras IBS/CBS versionadas, E2E na produção restrita com o leiaute v1.02 | "O que muda na NFS-e em 1º de março" |
-| S7 | 16/02 – 22/02 | Site de docs e `1.0.0-rc` (adiantados em 22/12/2026: `site/`, pacotes prontos, checklist em `docs/lancamento.md`; publicados em 22/12/2026: repositório público, site no ar, `nfse-lite@1.0.0-rc.0` e `@nfse-lite/mock@1.0.0-rc.0` no npm na tag `next`), guias de migração dos concorrentes | — |
+| S7 | 16/02 – 22/02 | Site de docs e `1.0.0-rc` (adiantados em 22/12/2026: `site/`, pacotes prontos, checklist em `docs/lancamento.md`; publicados em 22/12/2026: repositório público, site no ar, `nfse-lite@1.0.0-rc.0` e `@nfse-lite/mock@1.0.0-rc.0` no npm na tag `next`), guias de migração dos concorrentes (entregue em 22/12/2026: `/guias/migrar/`) | — |
 | S8 | 23/02 – 01/03 | **1.0.0**, folga para ajustes de última hora no cronograma oficial | Lançamento com o benchmark |
 
 O ponto de decisão é o fim da S0. Se o spike falhar em ler o .pfx ou em ter a DPS aceita, revemos as metas antes de seguir.
@@ -222,5 +222,5 @@ O ponto de decisão é o fim da S0. Se o spike falhar em ler o .pfx ou em ter a 
   - estrutura estrita contra *signature wrapping*;
   - cadeia até a raiz ICP-Brasil v5 pelas AC da SERPRO embutidas, titular `*.nfse.gov.br`.
 
-  Na produção restrita, a SEFIN assina com C14N exclusiva e devolve o texto da consulta de evento com dupla codificação UTF-8; o cliente conserta. Detalhes em `docs/sefin.md`. Fica para depois: revogação (LCR/OCSP).
+  Na produção restrita, a SEFIN assina com C14N exclusiva e devolve o texto da consulta de evento com dupla codificação UTF-8; o cliente conserta. Detalhes em `docs/sefin.md`. Revogação (LCR e OCSP) opcional, com falha fechada, entregue em 22/12/2026 (`assinatura.revogacao`).
 - **Limpar o histórico antes de abrir o repositório:** o commit a369232 (na main) tem uma chave de acesso real num teste, já trocada por fictícia no commit seguinte.

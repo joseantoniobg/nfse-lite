@@ -3,7 +3,8 @@
  * ADN. As âncoras ICP-Brasil só são carregadas na primeira conferência.
  */
 import { X509Certificate } from 'node:crypto';
-import { AssinaturaInvalida, titularNfseGovBr, verificarAssinatura, type Confianca } from './verificar.ts';
+import type { ConferirRevogacao, OpcoesRevogacao } from './revogacao.ts';
+import { AssinaturaInvalida, titularNfseGovBr, verificarAssinatura, type Assinado, type Confianca } from './verificar.ts';
 
 /** Certificado em PEM (um ou vários blocos), DER ou já lido. */
 export type CertificadoConfiavel = string | Buffer | X509Certificate;
@@ -28,6 +29,15 @@ export interface OpcoesAssinatura {
    * é sempre avaliada agora.
    */
   validade?: 'processamento' | 'agora';
+  /**
+   * Confere se algum certificado da cadeia foi revogado: a LCR e, se ela
+   * falhar, o OCSP, nos endereços que o próprio certificado indica, com cache
+   * até a próxima atualização. Desligada por padrão. Ligada, falha fechada:
+   * sem resposta válida, ou com o certificado revogado antes da data avaliada,
+   * a conferência falha (`ErroAssinatura`). Custa baixar as LCR da cadeia
+   * (cerca de 13 KB no total para a SEFIN, em 22/12/2026) uma vez por dia.
+   */
+  revogacao?: boolean | OpcoesRevogacao;
 }
 
 /**
@@ -63,24 +73,35 @@ export function criarConferencia(op: OpcoesAssinatura | false | undefined): Conf
     return { raizes: icp.RAIZES.map(b64), intermediarias: [...icp.INTERMEDIARIAS.map(b64), ...extras], titular };
   };
   const naData = (o.validade ?? 'processamento') === 'processamento';
+  const opRevogacao = o.revogacao === true ? {} : o.revogacao || undefined;
+  let revogacao: Promise<ConferirRevogacao> | undefined;
+  const revogados = async (a: Assinado) => {
+    if (!opRevogacao) return;
+    revogacao ??= import('./revogacao.ts').then((m) => m.criarRevogacao(opRevogacao));
+    await (await revogacao)(a.cadeia, a.data);
+  };
   return async (xml, raiz, inf, recente) => {
     confianca ??= montar();
     const c = await confianca;
     const op = { naDataDoProcessamento: naData && !recente };
+    let assinado: Assinado;
     try {
-      verificarAssinatura(xml, raiz, inf, c, op);
-      return xml;
+      assinado = verificarAssinatura(xml, raiz, inf, c, op);
     } catch (e) {
       // A SEFIN devolve texto com dupla codificação, mas assina o certo: só aceita o conserto que a assinatura confirma.
       const consertado = consertarCodificacao(xml);
       if (!(e instanceof AssinaturaInvalida) || consertado === xml) throw e;
+      let conserto: Assinado;
       try {
-        verificarAssinatura(consertado, raiz, inf, c, op);
+        conserto = verificarAssinatura(consertado, raiz, inf, c, op);
       } catch {
         throw e;
       }
+      await revogados(conserto);
       return consertado;
     }
+    await revogados(assinado);
+    return xml;
   };
 }
 

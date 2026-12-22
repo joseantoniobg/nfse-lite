@@ -36,6 +36,10 @@ export interface Confianca {
 /** O documento assinado, já conferido. */
 export interface Assinado {
   certificado: X509Certificate;
+  /** Cadeia conferida, da folha à raiz. */
+  cadeia: readonly X509Certificate[];
+  /** Data em que a validade foi avaliada (o `dhProc` ou agora). */
+  data: Date;
   /** O elemento inf* (infNFSe, infEvento), lido do XML. */
   elemento: Elemento;
 }
@@ -196,7 +200,7 @@ function verificar(xml: string, raiz: string, inf: string, confianca: Confianca,
   const vencido = caminho.find((c) => !vale(c, em));
   if (vencido) falha(`certificado fora da validade em ${em.toISOString()}: ${/CN=([^\n]+)/.exec(vencido.subject)?.[1] ?? vencido.subject}`);
   if (!confianca.titular(folha)) falha(`titular do certificado não aceito: ${/CN=([^\n]+)/.exec(folha.subject)?.[1] ?? folha.subject}`);
-  return { certificado: folha, elemento: el };
+  return { certificado: folha, cadeia: caminho, data: em, elemento: el };
 }
 
 /** Titular padrão: certificado ICP-Brasil com CN num nome do domínio nfse.gov.br (o da SEFIN e do ADN). */
