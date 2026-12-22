@@ -20,8 +20,8 @@ const pedidos = process.argv.slice(2);
 for (const nome of readdirSync(adaptadores, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)) {
   if (pedidos.length && !pedidos.includes(nome)) continue;
   const dir = join(adaptadores, nome);
-  // O nfse-lite vem de um .tgz recém-empacotado: instala sem lockfile. A versão não muda (0.0.0)
-  // entre builds, e o npm não reinstalaria um file: "já satisfeito": apaga antes e confere depois.
+  // O nfse-lite vem de um .tgz recém-empacotado: instala sem lockfile. A versão só muda no
+  // lançamento, não entre builds, e o npm não reinstalaria um file: "já satisfeito": apaga antes e confere depois.
   const travado = nome !== 'nfse-lite' && existsSync(join(dir, 'package-lock.json'));
   if (nome === 'nfse-lite') rmSync(join(dir, 'node_modules'), { recursive: true, force: true });
   npm(dir, travado ? 'ci' : 'install', '--ignore-scripts', '--no-audit', '--no-fund', ...(nome === 'nfse-lite' ? ['--no-package-lock'] : []));

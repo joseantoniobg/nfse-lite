@@ -11,32 +11,12 @@ const destino = join(import.meta.dirname, '..', 'src', 'content', 'docs');
 const imagens = join(import.meta.dirname, '..', 'public', 'img');
 const GITHUB = 'https://github.com/joseantoniobg/nfse-lite/blob/main/';
 
-// Caminho no repositório -> rota no site. Só entra o que está aqui: docs/plano.md é interno.
-const PAGINAS = {
-  'docs/montar.md': 'referencia/montar',
-  'docs/sefin.md': 'referencia/sefin',
-  'docs/adn.md': 'referencia/adn',
-  'docs/regras.md': 'referencia/regras',
-  'docs/erros.md': 'referencia/erros',
-  'docs/leiaute.md': 'referencia/leiaute',
-  'docs/bastidores.md': 'bastidores',
-  'packages/mock/README.md': 'ferramentas/simulador',
-  'packages/bench/README.md': 'benchmark',
-};
+const MAPA = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'paginas.json'), 'utf8'));
+// Caminho no repositório -> rota no site. Só entra o que está em paginas.json: docs/plano.md é interno.
+const PAGINAS = Object.fromEntries(Object.entries(MAPA.paginas).map(([k, v]) => [k, v.rota]));
+const MENU = Object.fromEntries(Object.values(MAPA.paginas).map((v) => [v.rota, v.menu]));
 // Nunca publicado nem linkado: o plano é interno.
-const INTERNOS = ['docs/plano.md'];
-// Títulos curtos para o menu (o H1 do arquivo continua como título da página).
-const MENU = {
-  'referencia/montar': 'Montador de DPS',
-  'referencia/sefin': 'SEFIN: emissão e eventos',
-  'referencia/adn': 'ADN: distribuição e parâmetros',
-  'referencia/regras': 'Regras do IBS/CBS',
-  'referencia/erros': 'Catálogo de erros',
-  'referencia/leiaute': 'Leiaute e validação',
-  'ferramentas/simulador': 'Simulador da SEFIN',
-  benchmark: 'Benchmark',
-  bastidores: 'Bastidores: A1 e a 1ª NFS-e',
-};
+const INTERNOS = MAPA.internos;
 
 // Limpa o que foi gerado antes: a pasta das rotas com "/", o arquivo das rotas de topo.
 for (const rota of Object.values(PAGINAS)) {

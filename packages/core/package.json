@@ -1,7 +1,32 @@
 {
   "name": "nfse-lite",
-  "version": "0.0.0",
+  "version": "1.0.0-rc.0",
   "description": "SDK da NFS-e Nacional (SEFIN e ADN) sem dependências em runtime.",
+  "keywords": [
+    "nfse",
+    "nfs-e",
+    "nfse-nacional",
+    "sefin",
+    "adn",
+    "dps",
+    "reforma-tributaria",
+    "ibs",
+    "cbs",
+    "certificado-a1",
+    "xmldsig",
+    "typescript",
+    "zero-dependencies"
+  ],
+  "homepage": "https://nfse.jabg.com.br",
+  "bugs": {
+    "url": "https://github.com/joseantoniobg/nfse-lite/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joseantoniobg/nfse-lite.git",
+    "directory": "packages/core"
+  },
+  "author": "José Antônio Belquior Gomes (https://www.jabg.com.br)",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -43,6 +68,12 @@
   ],
   "scripts": {
     "build": "tsc -p .",
-    "test": "node --test 'test/**/*.test.ts'"
+    "test": "node --test 'test/**/*.test.ts'",
+    "prepack": "tsc -p . && node ../../scripts/empacotar.ts .",
+    "postpack": "node ../../scripts/empacotar.ts . --restaurar"
+  },
+  "publishConfig": {
+    "access": "public",
+    "tag": "next"
   }
 }

@@ -1,7 +1,28 @@
 {
   "name": "@nfse-lite/mock",
-  "version": "0.0.0",
+  "version": "1.0.0-rc.0",
   "description": "Simulador da SEFIN Nacional e do ADN (NFS-e Nacional) com mTLS, para testes e benchmark. Sem dependências.",
+  "keywords": [
+    "nfse",
+    "nfs-e",
+    "nfse-nacional",
+    "sefin",
+    "adn",
+    "mock",
+    "simulador",
+    "mtls",
+    "testes"
+  ],
+  "homepage": "https://nfse.jabg.com.br/ferramentas/simulador/",
+  "bugs": {
+    "url": "https://github.com/joseantoniobg/nfse-lite/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joseantoniobg/nfse-lite.git",
+    "directory": "packages/mock"
+  },
+  "author": "José Antônio Belquior Gomes (https://www.jabg.com.br)",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -21,6 +42,12 @@
   ],
   "scripts": {
     "build": "tsc -p .",
-    "test": "node --test 'test/**/*.test.ts'"
+    "test": "node --test 'test/**/*.test.ts'",
+    "prepack": "tsc -p . && node ../../scripts/empacotar.ts .",
+    "postpack": "node ../../scripts/empacotar.ts . --restaurar"
+  },
+  "publishConfig": {
+    "access": "public",
+    "tag": "next"
   }
 }

@@ -22,3 +22,8 @@ spike-out/
 # benchmark: pacote do core empacotado e instalações dos adaptadores
 packages/core/nfse-lite.tgz
 packages/bench/adaptadores/*/node_modules/
+
+# gerados no prepack (scripts/empacotar.ts) e removidos no postpack
+packages/core/README.md
+packages/*/LICENSE
+packages/*/.README.repo.md

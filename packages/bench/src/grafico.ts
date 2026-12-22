@@ -11,7 +11,8 @@
  *   node src/grafico.ts --conferir  # falha se o SVG não bate com o resultado
  */
 import { readdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 interface Metrica { mediana: number }
@@ -122,7 +123,8 @@ ${partes.join('\n')}
 `;
 }
 
-if (import.meta.main) {
+// Execução direta (sem import.meta.main, que falta nas primeiras versões do Node 22).
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { values } = parseArgs({ options: { conferir: { type: 'boolean', default: false } } });
   const svg = gerar(JSON.parse(readFileSync(maisRecente(), 'utf8')) as Arquivo);
   if (values.conferir) {
