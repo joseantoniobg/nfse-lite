@@ -22,7 +22,7 @@ jobs:
       - run: openssl version && xmllint --version 2>&1 | head -1
       - run: pnpm install --frozen-lockfile
       - name: código gerado em dia com spec/xsd
-        run: node tools/xsd-codegen/index.ts --conferir && node tools/catalogo-erros/index.ts --conferir
+        run: node tools/xsd-codegen/index.ts --conferir && node tools/catalogo-erros/index.ts --conferir && node packages/bench/src/grafico.ts --conferir
       - run: pnpm typecheck
       - run: pnpm fixtures
       - run: pnpm test

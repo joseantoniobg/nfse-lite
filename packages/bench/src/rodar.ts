@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { resumir, type Resumo } from './estatistica.ts';
+import { gerar as gerarGrafico, type Arquivo } from './grafico.ts';
 
 const { values } = parseArgs({
   options: {
@@ -156,6 +157,8 @@ const pasta = completa ? join(aqui, 'resultados') : mkdtempSync(join(tmpdir(), '
 mkdirSync(pasta, { recursive: true });
 const arquivo = join(pasta, `${hoje}-node${process.versions.node.split('.')[0]}.json`);
 writeFileSync(arquivo, JSON.stringify({ ambiente, resultados }, null, 2) + '\n');
+// A rodada completa também atualiza o gráfico do README (o verificar confere se ele está em dia).
+if (completa) writeFileSync(join(pasta, 'grafico.svg'), gerarGrafico({ ambiente, resultados } as unknown as Arquivo));
 
 const f = (x: number | undefined, d = 1) => (x === undefined || Number.isNaN(x) ? '—' : x.toLocaleString('pt-BR', { maximumFractionDigits: d, minimumFractionDigits: d }));
 const med = (r: Resultado, c: string, k: string) => r.cenarios[c]?.[k]?.mediana;

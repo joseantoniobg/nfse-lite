@@ -4,6 +4,10 @@ Benchmark público do nfse-lite contra os SDKs de NFS-e Nacional para Node. Todo
 
 ## Resultado
 
+![Benchmark: tamanho instalado, memória acima do piso do Node, emissões por segundo e partida do nfse-lite contra os outros SDKs de NFS-e Nacional para Node](resultados/grafico.svg)
+
+O gráfico sai do resultado mais recente em `resultados/` (`node src/grafico.ts`), e o `pnpm verificar` confere se ele está em dia.
+
 | SDK | Versão | Leiaute | Valida XSD | Instalado | Pacotes | Partida | DPS/s | Emissões/s | RSS de pico | RSS acima do piso do Node |
 |---|---|---|---|---|---|---|---|---|---|---|
 | **nfse-lite** | 0.0.0 | 1.02 | validador gerado dos XSDs | **0,5 MB** | **1** | **14,7 ms** | **2.696** | **853**³ | **113 MB** | **7,5 MB** |

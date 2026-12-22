@@ -2,11 +2,13 @@
 // tira o título "# ..." para o frontmatter e reescreve os links relativos.
 // Link para um documento publicado vira rota do site; o resto vira link do
 // GitHub. As páginas geradas ficam fora do git (.gitignore).
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, posix, relative } from 'node:path';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, posix, relative, sep } from 'node:path';
 
 const raiz = join(import.meta.dirname, '..', '..');
 const destino = join(import.meta.dirname, '..', 'src', 'content', 'docs');
+// Imagens referenciadas pelos documentos vão para public/img (fora do git).
+const imagens = join(import.meta.dirname, '..', 'public', 'img');
 const GITHUB = 'https://github.com/joseantoniobg/nfse-lite/blob/main/';
 
 // Caminho no repositório -> rota no site. Só entra o que está aqui: docs/plano.md é interno.
@@ -38,14 +40,31 @@ const geradas = new Set(Object.values(PAGINAS).map((r) => r.split('/')[0]));
 for (const d of geradas) if (d !== 'benchmark') rmSync(join(destino, d), { recursive: true, force: true });
 rmSync(join(destino, 'benchmark.md'), { force: true });
 
+rmSync(imagens, { recursive: true, force: true });
+
 for (const [origem, rota] of Object.entries(PAGINAS)) {
   let texto = readFileSync(join(raiz, origem), 'utf8');
   const h1 = /^# (.+)\n+/.exec(texto);
   if (!h1) throw new Error(`${origem} sem título "# ..." na primeira linha`);
   texto = texto.slice(h1[0].length);
   const dir = posix.dirname(origem);
+  texto = texto.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (todo, alt, alvo) => {
+    if (/^https?:/.test(alvo)) return todo;
+    const repo = posix.normalize(posix.join(dir, alvo));
+    if (repo.startsWith('..') || !/\.(svg|png|jpe?g|webp)$/.test(repo) || !existsSync(join(raiz, repo))) {
+      throw new Error(`${origem}: imagem inválida ou inexistente: ${alvo}`);
+    }
+    // Nada de link simbólico: o arquivo copiado tem de ser o do repositório.
+    if (lstatSync(join(raiz, repo)).isSymbolicLink() || !realpathSync(join(raiz, repo)).startsWith(realpathSync(raiz) + sep)) {
+      throw new Error(`${origem}: imagem fora do repositório ou link simbólico: ${alvo}`);
+    }
+    const nome = repo.replace(/\//g, '-');
+    mkdirSync(imagens, { recursive: true });
+    copyFileSync(join(raiz, repo), join(imagens, nome));
+    return `![${alt}](/img/${nome})`;
+  });
   texto = texto.replace(/\]\(([^)\s]+)\)/g, (todo, alvo) => {
-    if (/^(https?:|mailto:|#)/.test(alvo)) return todo;
+    if (/^(https?:|mailto:|#|\/img\/)/.test(alvo)) return todo;
     const [caminho, ancora = ''] = alvo.split('#');
     const repo = posix.normalize(posix.join(dir, caminho));
     if (repo.startsWith('..')) throw new Error(`${origem}: link para fora do repositório: ${alvo}`);

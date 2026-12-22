@@ -1,4 +1,4 @@
-// Depois do build: todo link interno do dist/ aponta para uma página ou um
+// Depois do build: todo link e imagem internos do dist/ aponta para uma página ou um
 // arquivo que existe, e toda âncora para um id dessa página.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,7 +13,7 @@ const idsDe = (arquivo) => {
 const quebrados = [];
 for (const p of paginas) {
   const html = readFileSync(join(dist, p), 'utf8');
-  for (const [, href] of html.matchAll(/\shref="([^"]+)"/g)) {
+  for (const [, href] of html.matchAll(/\s(?:href|src)="([^"]+)"/g)) {
     if (/^(https?:|mailto:|data:)/.test(href)) continue;
     const [caminho, ancora] = href.split('#');
     let alvo;

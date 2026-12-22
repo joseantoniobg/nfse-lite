@@ -54,6 +54,8 @@ try {
 
 Os SDKs de NFS-e Nacional para Node ocupam de 5 a 60 MB instalados e dependem de node-forge, xml-crypto e libxml em WASM. O nfse-lite usa só o que já vem no Node (`node:crypto`, `node:https`, `node:zlib`). Cada afirmação de desempenho sai de um [benchmark público e reproduzível](packages/bench/README.md). Nele, cada SDK roda em processo próprio, faz a mesma nota contra o mesmo simulador com mTLS e está instalado do npm numa versão fixa:
 
+![Benchmark: tamanho instalado, memória acima do piso do Node, emissões por segundo e partida do nfse-lite contra os outros SDKs de NFS-e Nacional para Node](packages/bench/resultados/grafico.svg)
+
 | SDK | Versão | Leiaute | Valida XSD | Instalado | Pacotes | Partida | DPS/s | Emissões/s | RSS de pico | RSS acima do piso do Node |
 |---|---|---|---|---|---|---|---|---|---|---|
 | **nfse-lite** | 0.0.0 | 1.02 | validador gerado dos XSDs | **0,5 MB** | **1** | **14,7 ms** | **2.696** | **853**³ | **113 MB** | **7,5 MB** |
