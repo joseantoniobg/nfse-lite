@@ -89,11 +89,18 @@ body::after {
   border-radius: 4px;
 }
 
-/* Cabeçalho de vidro. */
-.header {
+/* Cabeçalho de vidro. Só o <header> da página: o Starlight usa a classe
+   .header também na <div> de dentro, e a borda sairia duas vezes. */
+header.header {
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--nl-borda);
+}
+
+/* O Starlight separa os ícones sociais do seletor de tema com um traço
+   vertical. Sem seletor (o site é só escuro), o traço sobra. */
+.social-icons::after {
+  content: none;
 }
 
 /* Títulos em Space Grotesk. */
