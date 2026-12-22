@@ -1,0 +1,39 @@
+---
+// Rodapé do Starlight (paginação etc.) com uma linha do autor embaixo.
+import Default from '@astrojs/starlight/components/Footer.astro';
+---
+
+<Default><slot /></Default>
+<div class="nl-autor">
+  <span>Feito por José Antônio Belquior Gomes</span>
+  <a href="https://www.jabg.com.br">Conheça o autor <span aria-hidden="true">→</span></a>
+</div>
+
+<style>
+  .nl-autor {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem 1rem;
+    margin-top: 3rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--nl-borda);
+    font-size: var(--sl-text-sm);
+    color: var(--nl-suave);
+  }
+  .nl-autor a {
+    font-family: var(--nl-font-titulo);
+    font-weight: 600;
+    text-decoration: none;
+    background: var(--nl-degrade);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .nl-autor a:hover {
+    text-decoration: underline;
+    text-decoration-color: var(--nl-ciano);
+    text-underline-offset: 4px;
+  }
+</style>
