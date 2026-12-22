@@ -6,7 +6,8 @@
  * que um erro de um não esconda o do outro): leitor de XML e C14N 1.0,
  * inclusiva e exclusiva, com e sem comentários. Aceita o que um cliente
  * qualquer pode mandar (declaração XML, tags autofechadas, atributos fora de
- * ordem, prefixos, CDATA, referências de caractere), RSA-SHA1 e RSA-SHA256.
+ * ordem, CDATA, referências de caractere), RSA-SHA1 e RSA-SHA256. Prefixo de
+ * namespace em uso é E1228, como na SEFIN.
  * Não confere a cadeia nem o titular do certificado (E0715, E0716 e E0718):
  * os certificados de teste não são ICP-Brasil.
  */
@@ -15,6 +16,7 @@ import { createHash, verify, X509Certificate } from 'node:crypto';
 const DSIG = 'http://www.w3.org/2000/09/xmldsig#';
 const NFSE = 'http://www.sped.fazenda.gov.br/nfse';
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
+const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
 const C14N: Record<string, { exclusiva: boolean; comentarios: boolean }> = {
   'http://www.w3.org/TR/2001/REC-xml-c14n-20010315': { exclusiva: false, comentarios: false },
   'http://www.w3.org/TR/2001/REC-xml-c14n-20010315#WithComments': { exclusiva: false, comentarios: true },
@@ -86,6 +88,7 @@ function decodificar(s: string): string {
 const INICIO = 'A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD\\u{10000}-\\u{EFFFF}';
 const NCNAME = `[${INICIO}][${INICIO}\\-.0-9\\u00B7\\u0300-\\u036F\\u203F-\\u2040]*`;
 const NOME = new RegExp(`^${NCNAME}(?::${NCNAME})?$`, 'u');
+const NCNAME_SO = new RegExp(`^${NCNAME}$`, 'u');
 // Espaço no XML é só espaço, tab, CR e LF (o \s do JS pega outros); o CR já foi normalizado.
 const ESPACO = /[ \t\n]*/y;
 const NOME_TAG = /[^ \t\n/>]+/y;
@@ -193,11 +196,13 @@ function ler(xml: string): Elemento {
       if ((declaradas += declaracoes.length) > MAX_DECLARACOES) invalido('declarações de namespace demais');
       const novo = new Map(escopo);
       for (const [n, v] of declaracoes) {
-        if (n === 'xmlns') novo.set('', v);
-        else {
-          if (!v) invalido('prefixo declarado com URI vazia');
-          novo.set(n.slice(6), v);
-        }
+        // Namespaces em XML 1.0: xml só com o seu namespace, xmlns nunca, e nenhum outro com esses dois.
+        const p = n === 'xmlns' ? '' : n.slice(6);
+        if (n !== 'xmlns' && !NCNAME_SO.test(p)) invalido(`prefixo inválido em ${n}`);
+        if (p === 'xmlns') invalido('o prefixo xmlns não pode ser declarado');
+        if (p === 'xml' ? v !== XML_NS : v === XML_NS || v === XMLNS_NS) invalido(`vinculação reservada inválida: ${n}="${v}"`);
+        if (p && !v) invalido('prefixo declarado com URI vazia');
+        novo.set(p, v);
       }
       if (novo.size > MAX_NS_ESCOPO) invalido('namespaces demais em escopo');
       escopo = novo;
@@ -364,7 +369,7 @@ function conferirAssinatura(inf: Elemento, sig: Elemento): void {
 }
 
 export interface ErroAssinatura {
-  Codigo: 'E0714' | 'E0717' | 'E1235';
+  Codigo: 'E0714' | 'E0717' | 'E1228' | 'E1235';
   Descricao: string;
   Complemento?: string;
 }
@@ -383,6 +388,13 @@ export function conferir(xml: string, raiz: 'DPS' | 'pedRegEvento', inf: 'infDPS
     return { Codigo: 'E1235', Descricao: 'Falha no schema XML', Complemento: e instanceof XmlInvalido ? e.message : 'XML ilegível' };
   }
   if (r.local !== raiz || r.uri !== NFSE) return { Codigo: 'E1235', Descricao: 'Falha no schema XML', Complemento: `raiz ${r.nome}, esperada ${raiz}` };
+  // Como a SEFIN: nenhum prefixo de namespace em uso (nem ds:Signature); xml:* é do próprio XML.
+  for (const pilha = [r]; pilha.length; ) {
+    const el = pilha.pop()!;
+    if (el.prefixo || el.atributos.some((a) => a.prefixo && a.prefixo !== 'xml'))
+      return { Codigo: 'E1228', Descricao: 'Uso de prefixo de namespace não permitido na área de dados descompactada.', Complemento: el.nome };
+    pilha.push(...elementos(el));
+  }
   const sigs = dsig(r, 'Signature');
   if (!sigs.length) return { Codigo: 'E0717', Descricao: `A assinatura é obrigatória quando for enviado para o Web Service. É obrigatória a existência da assinatura ${doc} quando for enviado para Web Service.` };
   try {

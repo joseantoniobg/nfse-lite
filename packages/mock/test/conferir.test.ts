@@ -40,9 +40,12 @@ test('o XML pode vir fora da forma canônica: declaração, autofechadas, aspas 
   const solto = `<infDPS   Id='${ID}' ><a c="x&#38;y"  b='1'/><t><![CDATA[<1 & 2>]]></t></infDPS>`;
   const xml = assinado('DPS', 'infDPS', ID, '', { canonico, xmlInf: solto });
   assert.equal(conferir(`<?xml version="1.0" encoding="UTF-8"?>\r\n${xml}`, 'DPS', 'infDPS'), undefined);
-  // Com prefixo no lugar do namespace padrão: a forma canônica muda, e a assinatura acima não serve.
+  // Com prefixo no lugar do namespace padrão: a SEFIN recusa prefixo (E1228).
   const prefixado = xml.replace(`<DPS xmlns="${NFSE}"`, `<nf:DPS xmlns:nf="${NFSE}"`).replace('</DPS>', '</nf:DPS>').replace(`<infDPS `, '<nf:infDPS ').replace('</infDPS>', '</nf:infDPS>');
-  assert.equal(conferir(prefixado, 'DPS', 'infDPS')?.Codigo, 'E0714');
+  assert.equal(conferir(prefixado, 'DPS', 'infDPS')?.Codigo, 'E1228');
+  // Inclusive na Signature.
+  const ds = xml.replace(`<Signature xmlns="${DSIG}">`, `<ds:Signature xmlns:ds="${DSIG}">`).replace('</Signature>', '</ds:Signature>');
+  assert.deepEqual(conferir(ds, 'DPS', 'infDPS'), { Codigo: 'E1228', Descricao: 'Uso de prefixo de namespace não permitido na área de dados descompactada.', Complemento: 'ds:Signature' });
 });
 
 test('C14N inclusiva leva os namespaces herdados; a exclusiva, só os usados', () => {
@@ -74,8 +77,8 @@ test('nomes e prefixos Unicode (XML 1.0) são aceitos', () => {
     .replace('</DPS>', '</ñ:DPS>')
     .replace(`<infDPS Id=`, '<ñ:infDPS Id=')
     .replace('</infDPS>', '</ñ:infDPS>');
-  // O infDPS canônico muda (prefixo ñ), então o digest não confere, mas o XML é lido: E0714, não E1235.
-  assert.equal(conferir(xml, 'DPS', 'infDPS')?.Codigo, 'E0714');
+  // O XML é lido (não é E1235); a recusa é a do prefixo, como na SEFIN.
+  assert.equal(conferir(xml, 'DPS', 'infDPS')?.Codigo, 'E1228');
   assert.equal(canonicaDe(`<ñ:r xmlns:ñ="urn:x"><ñ:ação·x/></ñ:r>`, 'r'), '<ñ:r xmlns:ñ="urn:x"><ñ:ação·x></ñ:ação·x></ñ:r>');
   assert.equal(conferir(`<DPS xmlns="${NFSE}"><1a/></DPS>`, 'DPS', 'infDPS')?.Codigo, 'E1235');
 });
@@ -104,6 +107,11 @@ test('XML inválido é E1235, não exceção', () => {
     `<DPS xmlns="${NFSE}"><a>\uD800</a></DPS>`,
     `<DPS xmlns="${NFSE}" xmlns:p="urn:p" xmlns:q="urn:p" p:a="1" q:a="2"/>`,
     `<DPS xmlns="${NFSE}"><a></ a></DPS>`,
+    `<DPS xmlns="${NFSE}" xmlns:xml="urn:outro"/>`,
+    `<DPS xmlns="${NFSE}" xmlns:="urn:outro"/>`,
+    `<DPS xmlns="${NFSE}" xmlns:xmlns="urn:outro"/>`,
+    `<DPS xmlns="${NFSE}" xmlns:p="http://www.w3.org/XML/1998/namespace"/>`,
+    `<DPS xmlns="http://www.w3.org/2000/xmlns/"/>`,
     `<DPS xmlns="${NFSE}"></DPS>\u00A0`,
     `<DPS xmlns="${NFSE}"><a\u00A0b="1"/></DPS>`,
     `<DPS xmlns="${NFSE}"><a ${Array.from({ length: 300 }, (_, i) => `a${i}="1"`).join(' ')}/></DPS>`,
