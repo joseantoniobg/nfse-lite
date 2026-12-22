@@ -6,7 +6,7 @@ Passos para publicar uma versão. Os passos marcados com **(externo)** tornam al
 
 1. `pnpm verificar` verde. Inclui a conferência dos pacotes como o npm os entrega (`scripts/conferir-pacotes.ts`).
 2. CI verde na `main`.
-3. E2E local na produção restrita, com o ciclo completo: `node scripts/spike-emitir.ts --montar --enviar --ciclo --nacional`. A saída vai mascarada.
+3. E2E local na produção restrita, com o ciclo completo: `node scripts/spike-emitir.ts --montar --enviar --ciclo --nacional --revogacao`, mais `--enviar --substituir`, `--enviar --alg sha1` e `node scripts/spike-adn.ts`. A saída vai mascarada.
 4. Versão igual nos dois `package.json` (`packages/core` e `packages/mock`) e entrada no `CHANGELOG.md`.
 5. Scan de privacidade do histórico inteiro, se entrou commit com dado sensível desde a última versão.
 
@@ -16,18 +16,38 @@ Passos para publicar uma versão. Os passos marcados com **(externo)** tornam al
 2. **(externo) Site:** `cd site && npm ci --ignore-scripts && npm run deploy`. Depois, conferir:
    - `curl -sI https://nfse.jabg.com.br/` responde 200;
    - `curl -sI https://nfse.codinova.com.br/` e `curl -sI https://nfse.dojose.com.br/` respondem 301 para ele.
-3. **(externo) npm** (a `1.0.0-rc.0` saiu assim em 22/12/2026):
-   - criar a organização `nfse-lite` no npm, para o escopo do `@nfse-lite/mock`, e ativar o 2FA da conta (para conta nova, o npm só oferece chave de segurança: Touch ID, passkey ou chave física);
-   - `npm login`, e conferir com `npm whoami` e `npm org ls nfse-lite`;
-   - em `packages/core` e depois em `packages/mock`: `npm publish --tag next`. Sem `--otp`: o CLI abre a confirmação no navegador. O `prepack` monta o pacote, e o `postpack` restaura a árvore.
+3. **(externo) Tag e release:** `git tag v<versão> && git push origin v<versão>`, e depois `gh release create v<versão> --notes-file <trecho do CHANGELOG>` (com `--prerelease` para uma `rc`). A tag dispara o workflow do benchmark, e a release dispara o `Publicar`.
+4. **(externo) npm:** o workflow `Publicar` (`.github/workflows/publicar.yml`) confere que a tag é igual à versão dos dois pacotes, roda o `pnpm verificar` e monta os tarballs (`npm pack`) num job sem OIDC. Depois, num job por pacote que não faz checkout nem instala dependências, faz `npm stage publish --provenance` do tarball. Pacote já publicado nessa versão é pulado, e se um job falhar, "Re-run failed jobs" refaz só ele. Ele usa *trusted publishing*: o GitHub entrega um token OIDC de vida curta, e não há token do npm guardado no repositório. A tag do npm sai da versão: `next` para versão com `-` (como `1.0.0-rc.1`), `latest` para as demais.
 
-   Passe `--tag next` mesmo com o `publishConfig`: o npm 11 anunciou `latest` sem ele. Na 1.0, publique com `--tag latest`. Na primeira publicação (22/12/2026), o registro também apontou a `latest` para a rc nos dois pacotes. Confira sempre com `npm view <pacote> dist-tags`.
+   A versão fica em estágio, fora do ar, até o mantenedor aprovar com 2FA no próprio terminal:
 
-   O registro responde `202` e segura a versão por alguns minutos antes de liberá-la. Nesse tempo, `npm view` mostra só um `0.0.0-stage` ("placeholder for staged publishing").
-4. **(externo) Tag e release:** `git tag v<versão> && git push origin v<versão>`, e depois `gh release create v<versão> --prerelease --notes-file <trecho do CHANGELOG>`. A tag também dispara o workflow do benchmark.
+   ```sh
+   npm stage list nfse-lite
+   npm stage list @nfse-lite/mock
+   npm stage approve <id>   # um por pacote; npm stage download <id> baixa o tarball para conferir antes
+   ```
+
+   Para recusar, use `npm stage reject <id>`. O registro pode segurar a versão aprovada por alguns minutos, e nesse tempo `npm view` mostra um `0.0.0-stage`. Confira no fim com `npm view <pacote> dist-tags`.
+
+### Configuração única do trusted publishing (feita uma vez)
+
+- **GitHub:** o ambiente `npm` do repositório aceita só tags `v*`. Ele foi criado com `gh api -X PUT repos/joseantoniobg/nfse-lite/environments/npm -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'`, seguido de `gh api -X POST repos/joseantoniobg/nfse-lite/environments/npm/deployment-branch-policies -f name='v*' -f type=tag`.
+- **npm**, no terminal do mantenedor, com login e 2FA:
+
+  ```sh
+  npm trust github nfse-lite --repo joseantoniobg/nfse-lite --file publicar.yml --env npm --allow-stage-publish
+  npm trust github @nfse-lite/mock --repo joseantoniobg/nfse-lite --file publicar.yml --env npm --allow-stage-publish
+  ```
+
+  Só com `--allow-stage-publish`, sem `--allow-publish`: o CI consegue preparar a versão, mas não publicá-la. Confira com `npm trust list <pacote>`.
+- **Acesso dos pacotes:** na página de cada pacote no npm (Settings → Publishing access), escolha "Require two-factor authentication and disallow tokens". O trusted publishing continua funcionando.
+
+### Publicação manual (como saiu a `1.0.0-rc.0`, em 22/12/2026)
+
+Sem o CI, em `packages/core` e depois em `packages/mock`, rode `npm publish --tag <tag>`. O `prepack` monta o pacote, e o `postpack` restaura a árvore. Para conta nova, o npm só oferece chave de segurança no 2FA (Touch ID, passkey ou chave física), e sem `--otp` o CLI abre a confirmação no navegador. Passe a `--tag` mesmo com o `publishConfig`: o npm 11 anunciou `latest` sem ela. Na primeira publicação, o registro apontou a `latest` para a rc nos dois pacotes.
 
 ## Depois
 
 - Conferir a página do pacote no npm: o README, os links e o gráfico.
-- `npm install nfse-lite@next` num projeto vazio, importar cada subpath e conferir os tipos; `npx nfse-lite-mock` deve subir o simulador.
-- Mais adiante: publicar pelo CI com a *trusted publishing* do npm (OIDC) e a proveniência (`--provenance`), que só funcionam a partir do CI.
+- `npm install nfse-lite` num projeto vazio (ou `@next`, para uma rc), importar cada subpath e conferir os tipos; `npx nfse-lite-mock` deve subir o simulador.
+- Na página do pacote no npm, conferir o selo de proveniência, que aponta para o commit e o workflow.

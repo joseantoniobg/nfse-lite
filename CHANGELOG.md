@@ -1,8 +1,10 @@
 # Changelog
 
-Mudanças relevantes para quem usa o `nfse-lite` e o `@nfse-lite/mock`. As versões seguem o [SemVer](https://semver.org/lang/pt-BR/). Até a 1.0, uma versão candidata (`rc`) ainda pode quebrar a API, e o que quebrar fica aqui.
+Mudanças relevantes para quem usa o `nfse-lite` e o `@nfse-lite/mock`. As versões seguem o [SemVer](https://semver.org/lang/pt-BR/). A partir da 1.0, mudança que quebra a API só sai em versão major.
 
-## Próxima versão
+## 1.0.0 (22/12/2026)
+
+Primeira versão estável. Publicada pelo CI com *trusted publishing* e proveniência do npm, aprovada pelo mantenedor. Testada de ponta a ponta na produção restrita da SEFIN e do ADN: emissão nacional e de exportação, reenvio idempotente, consultas, cancelamento, substituição, distribuição e parâmetros municipais, com a revogação ligada.
 
 ### nfse-lite
 

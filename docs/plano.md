@@ -182,7 +182,7 @@ Serve para três coisas: testes sem certificado real, CI determinístico e bench
 | S5 | 02/02 – 08/02 | Mock SEFIN (Docker + npm) e o benchmark rodando no CI | Primeiro gráfico do benchmark |
 | S6 | 09/02 – 15/02 | Regras IBS/CBS versionadas, E2E na produção restrita com o leiaute v1.02 | "O que muda na NFS-e em 1º de março" |
 | S7 | 16/02 – 22/02 | Site de docs e `1.0.0-rc` (adiantados em 22/12/2026: `site/`, pacotes prontos, checklist em `docs/lancamento.md`; publicados em 22/12/2026: repositório público, site no ar, `nfse-lite@1.0.0-rc.0` e `@nfse-lite/mock@1.0.0-rc.0` no npm na tag `next`), guias de migração dos concorrentes (entregue em 22/12/2026: `/guias/migrar/`) | — |
-| S8 | 23/02 – 01/03 | **1.0.0**, folga para ajustes de última hora no cronograma oficial | Lançamento com o benchmark |
+| S8 | 23/02 – 01/03 | **1.0.0** (adiantada para 22/12/2026, a pedido do mantenedor, depois do E2E completo na produção restrita; publicada pelo CI com trusted publishing e aprovação em estágio), folga para ajustes de última hora no cronograma oficial (vira versão minor de dados) | Lançamento com o benchmark |
 
 O ponto de decisão é o fim da S0. Se o spike falhar em ler o .pfx ou em ter a DPS aceita, revemos as metas antes de seguir.
 
