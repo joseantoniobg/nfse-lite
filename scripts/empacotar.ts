@@ -13,6 +13,7 @@
  */
 import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, posix, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const raiz = resolve(import.meta.dirname, '..');
 const REPO = 'https://github.com/joseantoniobg/nfse-lite';
@@ -43,7 +44,8 @@ export function absolutizar(texto: string, origem: string): string {
   });
 }
 
-if (import.meta.main) {
+// Execução direta (sem import.meta.main, que falta nas primeiras versões do Node 22).
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const pasta = resolve(process.argv[2] ?? '.');
   const noRepo = relative(raiz, pasta).split('\\').join('/');
   const readme = join(pasta, 'README.md');
