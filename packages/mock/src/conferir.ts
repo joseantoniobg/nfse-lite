@@ -103,7 +103,7 @@ function partes(nome: string): [string, string] {
   return i < 0 ? ['', nome] : [nome.slice(0, i), nome.slice(i + 1)];
 }
 
-function ler(xml: string): Elemento {
+function ler(xml: string, op: { semComentarios?: boolean } = {}): Elemento {
   const s = xml.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   if (PROIBIDO.test(s)) invalido('caractere proibido no XML 1.0');
   let p = 0;
@@ -133,7 +133,8 @@ function ler(xml: string): Elemento {
       const fim = s.indexOf('-->', p + 4);
       if (fim < 0) invalido('comentário sem fim');
       const valor = s.slice(p + 4, fim);
-      if (valor.includes('--')) invalido('-- dentro de comentário');
+      if (valor.includes('--') || valor.endsWith('-')) invalido('-- dentro de comentário');
+      if (op.semComentarios) invalido('comentário não aceito');
       if (atual) atual.filhos.push({ tipo: 'comentario', valor });
       p = fim + 3;
     } else if (s.startsWith('<![CDATA[', p)) {
@@ -149,6 +150,7 @@ function ler(xml: string): Elemento {
       if (fim < 0) invalido('instrução de processamento sem fim');
       const m = PI.exec(s.slice(p + 2, fim));
       if (!m || m[1]!.toLowerCase() === 'xml') invalido('instrução de processamento inválida');
+      if (op.semComentarios) invalido('instrução de processamento não aceita');
       if (atual) atual.filhos.push({ tipo: 'pi', alvo: m![1]!, dados: m![2] ?? '' });
       p = fim + 2;
     } else if (s.startsWith('</', p)) {
@@ -404,7 +406,9 @@ export function conferir(xml: string, raiz: 'DPS' | 'pedRegEvento', inf: 'infDPS
   const doc = raiz === 'DPS' ? 'da DPS' : 'do Pedido de Registro de Evento';
   let r: Elemento;
   try {
-    r = ler(xml);
+    // Sem comentários nem instruções de processamento: ficam fora da digest, e o
+    // servidor lê campos do texto; assim, tudo o que ele lê está assinado.
+    r = ler(xml, { semComentarios: true });
   } catch (e) {
     return { Codigo: 'E1235', Descricao: 'Falha no schema XML', Complemento: e instanceof XmlInvalido ? e.message : 'XML ilegível' };
   }

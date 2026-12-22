@@ -99,15 +99,14 @@ test('pedido de evento: Id no padrão do XSD, com a chave e o tipo do pedido', a
   }
 });
 
-test('com a conferência, o Id é o do infDPS assinado, não o de um comentário antes dele', async () => {
+test('com a conferência, comentário (fora da digest) é recusado: nada que o mock lê fica sem assinatura', async () => {
   const mock = await iniciarMock();
   try {
     const falso = `${ID.slice(0, -1)}9`;
     const dps = assinado('DPS', 'infDPS', ID, '<x></x>', { xmlInf: `<!-- <infDPS Id="${falso}"> --><infDPS Id="${ID}"><x></x></infDPS>` });
     const r = await chamar(mock.url, mock.ca, 'POST', '/nfse', { dpsXmlGZipB64: gz(dps) });
-    assert.equal(r.status, 201);
-    assert.equal((await chamar(mock.url, mock.ca, 'GET', `/dps/${ID.slice(3)}`)).json.chaveAcesso, r.json.chaveAcesso);
-    assert.equal((await chamar(mock.url, mock.ca, 'GET', `/dps/${falso.slice(3)}`)).status, 404);
+    assert.equal(r.json.erros?.[0]?.Codigo, 'E1235');
+    assert.equal(mock.notas.size, 0);
   } finally {
     await mock.fechar();
   }
