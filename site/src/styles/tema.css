@@ -1,0 +1,245 @@
+/*
+ * Tema do site no padrão visual do jabg.com.br: fundo quase preto, violeta e
+ * ciano, vidro (superfície translúcida com borda fina), manchas de luz
+ * desfocadas, rótulos em mono espaçado e títulos em Space Grotesk.
+ * Só tema escuro (ThemeProvider e ThemeSelect estão sobrescritos).
+ * Fora de @layer: vence os estilos do Starlight, que ficam em camadas.
+ */
+:root,
+:root[data-theme='dark'] {
+  --nl-fundo: #08080f;
+  --nl-superficie: rgba(255, 255, 255, 0.04);
+  --nl-superficie-forte: rgba(255, 255, 255, 0.08);
+  --nl-borda: rgba(255, 255, 255, 0.1);
+  --nl-texto: #ecedf5;
+  --nl-suave: #9a9cb5;
+  --nl-violeta: #8b5cf6;
+  --nl-ciano: #22d3ee;
+  --nl-violeta-suave: rgba(139, 92, 246, 0.35);
+  --nl-degrade: linear-gradient(120deg, var(--nl-violeta) 0%, var(--nl-ciano) 100%);
+
+  --sl-font: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --sl-font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --nl-font-titulo: 'Space Grotesk Variable', var(--sl-font);
+
+  --sl-color-white: var(--nl-texto);
+  --sl-color-gray-1: #dcdde8;
+  --sl-color-gray-2: #c3c5d6;
+  --sl-color-gray-3: var(--nl-suave);
+  --sl-color-gray-4: #5d5f78;
+  --sl-color-gray-5: #24243a;
+  --sl-color-gray-6: #12121e;
+  --sl-color-black: var(--nl-fundo);
+
+  --sl-color-accent-low: #23194a;
+  --sl-color-accent: var(--nl-violeta);
+  --sl-color-accent-high: #c4b5fd;
+  --sl-color-text: #c3c5d6;
+  --sl-color-text-accent: #a78bfa;
+  --sl-color-bg: var(--nl-fundo);
+  --sl-color-bg-nav: rgba(8, 8, 15, 0.72);
+  --sl-color-bg-sidebar: transparent;
+  --sl-color-bg-inline-code: var(--nl-superficie-forte);
+  --sl-color-hairline-light: var(--nl-borda);
+  --sl-color-hairline: rgba(255, 255, 255, 0.06);
+  --sl-color-hairline-shade: var(--nl-fundo);
+  --sl-color-backdrop-overlay: rgba(8, 8, 15, 0.7);
+  color-scheme: dark;
+}
+
+body {
+  background: var(--nl-fundo);
+  /* As manchas de luz do hero passam da borda: corta sem criar rolagem lateral. */
+  overflow-x: clip;
+}
+
+/* Luz ambiente fixa atrás de tudo: duas manchas desfocadas, como as do jabg. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(42rem 32rem at 12% -6%, rgba(139, 92, 246, 0.16), transparent 70%),
+    radial-gradient(36rem 28rem at 96% 8%, rgba(34, 211, 238, 0.08), transparent 70%);
+}
+
+/* Grão fino sobre a página, para o degradê não ficar chapado. */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  pointer-events: none;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+::selection {
+  background: var(--nl-violeta-suave);
+  color: var(--nl-texto);
+}
+
+:focus-visible {
+  outline: 2px solid var(--nl-ciano);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+/* Cabeçalho de vidro. */
+.header {
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--nl-borda);
+}
+
+/* Títulos em Space Grotesk. */
+h1,
+h2,
+h3,
+h4,
+.sl-markdown-content :is(h1, h2, h3, h4),
+.card .title {
+  font-family: var(--nl-font-titulo);
+  letter-spacing: -0.01em;
+}
+.content-panel h1#_top {
+  font-weight: 700;
+}
+/* Fio em degradê sob os títulos de seção, como no jabg. */
+.sl-markdown-content h2::after {
+  content: '';
+  display: block;
+  width: 4rem;
+  height: 1px;
+  margin-top: 0.6rem;
+  background: linear-gradient(90deg, var(--nl-violeta), transparent);
+}
+
+/* Links. */
+.sl-markdown-content a:not(:where(.not-content *)) {
+  color: #a78bfa;
+  text-decoration-color: rgba(167, 139, 250, 0.4);
+  text-underline-offset: 3px;
+}
+.sl-markdown-content a:not(:where(.not-content *)):hover {
+  color: var(--nl-ciano);
+  text-decoration-color: currentColor;
+}
+
+/* Menu lateral. */
+.sidebar-content a[aria-current='page'],
+.sidebar-content a[aria-current='page']:hover {
+  background: linear-gradient(120deg, rgba(139, 92, 246, 0.22), rgba(34, 211, 238, 0.08));
+  color: var(--nl-texto);
+  border-radius: 0.5rem;
+  box-shadow: inset 0 0 0 1px var(--nl-violeta-suave);
+}
+.sidebar-content .group-label .large {
+  font-family: var(--sl-font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--nl-ciano);
+}
+
+/* Cartões de vidro. */
+.card {
+  background: var(--nl-superficie);
+  border: 1px solid var(--nl-borda);
+  border-radius: 1rem;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  transition: border-color 0.3s ease, transform 0.3s ease;
+}
+.card:hover {
+  border-color: var(--nl-violeta-suave);
+}
+.card .icon {
+  border: 1px solid var(--nl-violeta-suave) !important;
+  background: rgba(139, 92, 246, 0.12) !important;
+  color: #c4b5fd;
+  border-radius: 0.5rem;
+}
+.card .title {
+  color: var(--nl-texto);
+}
+
+/* Tabelas: cabeçalho em mono, linhas finas. */
+.sl-markdown-content table {
+  border-radius: 0.75rem;
+  overflow: hidden;
+}
+.sl-markdown-content :is(th, td) {
+  border-color: var(--nl-borda);
+}
+.sl-markdown-content th {
+  background: var(--nl-superficie-forte);
+  color: var(--nl-texto);
+}
+.sl-markdown-content tr:nth-child(2n) td {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+/* Código inline e avisos. */
+.sl-markdown-content code:not(:where(.not-content *, pre *)) {
+  border: 1px solid var(--nl-borda);
+  border-radius: 0.375rem;
+  padding: 0.1em 0.35em;
+}
+.starlight-aside {
+  border-radius: 0.75rem;
+  background: var(--nl-superficie);
+  backdrop-filter: blur(12px);
+}
+
+/* Paginação e "voltar ao topo". */
+.pagination-links a {
+  background: var(--nl-superficie);
+  border: 1px solid var(--nl-borda);
+  border-radius: 1rem;
+  box-shadow: none;
+}
+.pagination-links a:hover {
+  border-color: var(--nl-violeta-suave);
+}
+
+/* Busca. */
+site-search button[data-open-modal] {
+  background: var(--nl-superficie);
+  border: 1px solid var(--nl-borda);
+  border-radius: 9999px;
+}
+
+/* Botões pílula: o principal em degradê, o secundário de vidro. */
+.sl-link-button {
+  border-radius: 9999px;
+}
+.sl-link-button.primary {
+  background: var(--nl-degrade);
+  border: 0;
+  color: #fff;
+  box-shadow: 0 10px 30px -12px rgba(139, 92, 246, 0.6);
+}
+.sl-link-button.secondary {
+  background: var(--nl-superficie);
+  border: 1px solid var(--nl-borda);
+  color: var(--nl-texto);
+}
+
+/* Imagens (o gráfico do benchmark) com cantos e borda de vidro. */
+.sl-markdown-content img {
+  border-radius: 0.75rem;
+  border: 1px solid var(--nl-borda);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

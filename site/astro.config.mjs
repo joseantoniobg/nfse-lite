@@ -14,6 +14,30 @@ export default defineConfig({
       locales: { root: { label: 'Português', lang: 'pt-BR' } },
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/joseantoniobg/nfse-lite' }],
       lastUpdated: false,
+      // Padrão visual do jabg.com.br: fontes servidas pelo próprio site (sem Google Fonts) e tema só escuro.
+      customCss: [
+        '@fontsource-variable/inter',
+        '@fontsource-variable/space-grotesk',
+        '@fontsource-variable/jetbrains-mono',
+        './src/styles/tema.css',
+      ],
+      components: {
+        Hero: './src/components/Hero.astro',
+        SiteTitle: './src/components/SiteTitle.astro',
+        ThemeProvider: './src/components/ThemeProvider.astro',
+        ThemeSelect: './src/components/ThemeSelect.astro',
+      },
+      expressiveCode: {
+        themes: ['github-dark-default'],
+        styleOverrides: {
+          borderRadius: '0.75rem',
+          borderColor: 'rgba(255, 255, 255, 0.1)',
+          codeBackground: 'rgba(8, 8, 15, 0.6)',
+          codeFontFamily: "'JetBrains Mono Variable', ui-monospace, monospace",
+          uiFontFamily: "'Inter Variable', system-ui, sans-serif",
+          frames: { shadowColor: 'transparent', editorTabBarBackground: 'rgba(255, 255, 255, 0.04)', terminalTitlebarBackground: 'rgba(255, 255, 255, 0.04)' },
+        },
+      },
       sidebar: [
         { label: 'Começando', items: [{ slug: 'guias/comecando' }] },
         {

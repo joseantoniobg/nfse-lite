@@ -1,0 +1,23 @@
+---
+// "nfse-lite." no estilo do "JABG." do jabg.com.br: degradê violeta→ciano.
+const { siteTitle, siteTitleHref } = Astro.locals.starlightRoute;
+---
+
+<a href={siteTitleHref} class="nl-marca" translate="no">{siteTitle}<span aria-hidden="true">.</span></a>
+
+<style>
+  .nl-marca {
+    display: inline-flex;
+    align-items: center;
+    font-family: var(--nl-font-titulo);
+    font-size: 1.35rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    text-decoration: none;
+    background: var(--nl-degrade);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    white-space: nowrap;
+  }
+</style>
