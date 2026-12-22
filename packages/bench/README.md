@@ -4,7 +4,7 @@ Benchmark público do nfse-lite contra os SDKs de NFS-e Nacional para Node. Todo
 
 ## Resultado
 
-![Benchmark: tamanho instalado, memória acima do piso do Node, emissões por segundo e partida do nfse-lite contra os outros SDKs de NFS-e Nacional para Node](resultados/grafico.svg)
+![Benchmark: pacotes instalados, tamanho instalado, memória acima do piso do Node, partida, DPS por segundo e emissões por segundo do nfse-lite contra os outros SDKs de NFS-e Nacional para Node](resultados/grafico.svg)
 
 O gráfico sai do resultado mais recente em `resultados/` (`node src/grafico.ts`), e o `pnpm verificar` confere se ele está em dia.
 
