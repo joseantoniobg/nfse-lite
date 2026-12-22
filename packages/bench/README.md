@@ -6,27 +6,30 @@ Benchmark público do nfse-lite contra os SDKs de NFS-e Nacional para Node. Todo
 
 | SDK | Versão | Leiaute | Valida XSD | Instalado | Pacotes | Partida | DPS/s | Emissões/s | RSS de pico | RSS acima do piso do Node |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **nfse-lite** | 0.0.0 | 1.02 | validador gerado dos XSDs | **0,4 MB** | **1** | **14,4 ms** | **2.672** | **1.242** | **103 MB** | **1,4 MB** |
-| @useinvio/nfse-sdk | 3.3.1 | 1.01 | libxml2-wasm | 5,1 MB | 7 | 87,0 ms | 516 | —¹ | —¹ | —¹ |
-| nfse-js | 0.3.0 | 1.01 | não (opcional) | 15,6 MB | 18 | 81,4 ms | 862 | 407 | 239 MB | 137 MB |
-| open-nfse | 0.12.2 | 1.02 | xmllint-wasm | 32,8 MB | 68 | 182,7 ms | 34 | 32 | 224 MB | 123 MB |
-| nfse-brazil-national | 1.1.0 | 1.00 | não (opcional) | 38,2 MB | 106 | 130,8 ms | 471 | 343 | 266 MB | 165 MB |
-| nfse-nacional | 0.3.0 | 1.01 | Zod | 60,4 MB | 134 | 89,8 ms | 897 | 60 | 270 MB | 169 MB |
-| *referência: `node:https` puro²* | — | — | — | — | — | — | — | 2.949 | 101 MB | (piso) |
+| **nfse-lite** | 0.0.0 | 1.02 | validador gerado dos XSDs | **0,5 MB** | **1** | **14,7 ms** | **2.696** | **853**³ | **113 MB** | **7,5 MB** |
+| @useinvio/nfse-sdk | 3.3.1 | 1.01 | libxml2-wasm | 5,1 MB | 7 | 85,9 ms | 521 | —¹ | —¹ | —¹ |
+| nfse-js | 0.3.0 | 1.01 | não (opcional) | 15,6 MB | 18 | 78,9 ms | 875 | 369 | 233 MB | 128 MB |
+| open-nfse | 0.12.2 | 1.02 | xmllint-wasm | 32,8 MB | 68 | 182,8 ms | 35 | 33 | 220 MB | 115 MB |
+| nfse-brazil-national | 1.1.0 | 1.00 | não (opcional) | 38,2 MB | 106 | 124,7 ms | 489 | 329 | 244 MB | 139 MB |
+| nfse-nacional | 0.3.0 | 1.01 | Zod | 60,4 MB | 134 | 83,7 ms | 943 | 61 | 254 MB | 149 MB |
+| *referência: `node:https` puro²* | — | — | — | — | — | — | — | 1.434 | 105 MB | (piso) |
 
-Medianas de 10 rodadas, Node 24.21, macOS arm64 (Apple M5 Pro), 21/12/2026, à noite (horário de Brasília). RSS de pico em 1.000 emissões. Os p95, mínimos e máximos estão em [`resultados/2026-12-21-node24.json`](resultados/2026-12-21-node24.json).
+Medianas de 10 rodadas, Node 24.21, macOS arm64 (Apple M5 Pro), 22/12/2026, de madrugada (horário de Brasília). RSS de pico em 1.000 emissões. Os p95, mínimos e máximos estão em [`resultados/2026-12-22-node24.json`](resultados/2026-12-22-node24.json).
 
 1. O `@useinvio/nfse-sdk` tem o endereço da SEFIN fixo no código.
 2. Faz as mesmas requisições, com a mesma nota e o mesmo tamanho de corpo comprimido (~2,2 KB), mTLS e keep-alive, sem montar, validar nem assinar nada. É o piso de memória do próprio Node nesse cenário: nenhum SDK em Node fica abaixo dele.
+3. Inclui a conferência da assinatura da SEFIN em cada resposta (C14N, RSA e cadeia de certificados, aqui com a AC do mock). Em 21/12, antes dela, o nfse-lite ficava 1,4 MB acima do piso.
 
 Contra a mediana dos concorrentes, o nfse-lite tem:
 
-- partida **6,2×** mais rápida;
-- **5,2×** mais DPS por segundo e **6,2×** mais emissões por segundo;
-- tamanho instalado **82×** menor;
-- memória acima do piso do Node de **1,4 MB contra 151 MB**. O valor do nfse-lite está dentro do ruído do próprio piso, que varia de 99 a 106 MB entre rodadas.
+- partida **5,8×** mais rápida;
+- **5,2×** mais DPS por segundo e **4,4×** mais emissões por segundo;
+- tamanho instalado **70×** menor;
+- memória acima do piso do Node de **7,5 MB contra 133 MB**, ou 18× menos. O próprio piso varia de 103 a 109 MB entre rodadas.
 
-No RSS absoluto a diferença é 2,5×, porque os ~100 MB do piso entram na conta de todos.
+No RSS absoluto a diferença é 2,1×, porque os ~105 MB do piso entram na conta de todos.
+
+Nesta rodada a máquina estava mais lenta que na de 21/12: a referência caiu de 2.949 para 1.434 emissões por segundo, e os concorrentes também caíram. As razões contra a mediana valem dentro de cada rodada. A rodada anterior está em [`resultados/2026-12-21-node24.json`](resultados/2026-12-21-node24.json).
 
 ## Como rodar
 

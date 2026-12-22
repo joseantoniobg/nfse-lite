@@ -1,7 +1,8 @@
 /**
  * CA e certificado de servidor gerados na hora, sem OpenSSL nem dependências:
  * um escritor DER mínimo e `node:crypto` (chaves EC P-256, ECDSA com SHA-256).
- * Servem só para o TLS do mock; o certificado de cliente é o do usuário.
+ * Servem para o TLS do mock e para a assinatura das NFS-e e dos eventos que
+ * ele devolve (RSA, como a SEFIN); o certificado de cliente é o do usuário.
  */
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto';
 import { isIP } from 'node:net';
@@ -123,4 +124,27 @@ export function gerarCertificados(nomes: string[] = ['localhost', '127.0.0.1'], 
   const raizFinal = emitir({ sujeito: 'nfse-lite mock CA', emissor: 'nfse-lite mock CA', chavePublica: ca.publicKey, chaveEmissor: ca.privateKey, idEmissor: raiz.id, ca: true, dias });
   const servidor = emitir({ sujeito: nomes[0] ?? 'localhost', emissor: 'nfse-lite mock CA', chavePublica: srv.publicKey, chaveEmissor: ca.privateKey, idEmissor: raizFinal.id, ca: false, uso, nomes, dias });
   return { ca: raizFinal.pem, key: srv.privateKey.export({ type: 'pkcs8', format: 'pem' }) as string, cert: servidor.pem };
+}
+
+export interface AssinanteMock {
+  /** AC que emite o certificado de assinatura (PEM): o cliente a passa em `assinatura.raizes`. */
+  ca: string;
+  chavePrivada: KeyObject;
+  /** Certificado do signatário em base64 (DER), como vai na KeyInfo. */
+  certificadoB64: string;
+}
+
+/**
+ * AC própria e certificado RSA-2048 para assinar o que o mock devolve, como a
+ * SEFIN assina com o certificado da AC SERPRO. O CN não imita o da SEFIN: o
+ * cliente aceita o mock só quando confia explicitamente nesta AC.
+ */
+export function gerarAssinante(dias = 365): AssinanteMock {
+  const ca = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const sujeito = 'nfse-lite mock AC de assinatura';
+  const pre = emitir({ sujeito, emissor: sujeito, chavePublica: ca.publicKey, chaveEmissor: ca.privateKey, idEmissor: Buffer.alloc(0), ca: true, dias });
+  const raiz = emitir({ sujeito, emissor: sujeito, chavePublica: ca.publicKey, chaveEmissor: ca.privateKey, idEmissor: pre.id, ca: true, dias });
+  const folha = emitir({ sujeito: 'nfse-lite mock assinatura', emissor: sujeito, chavePublica: rsa.publicKey, chaveEmissor: ca.privateKey, idEmissor: raiz.id, ca: false, uso: 'cliente', dias });
+  return { ca: raiz.pem, chavePrivada: rsa.privateKey, certificadoB64: folha.pem.replace(/-----[^-]+-----|\s/g, '') };
 }

@@ -5,6 +5,12 @@
  * duplo na consulta de evento, e105102 automático na substituição). As rotas
  * do ADN ficam em /contribuintes e /parametrizacao; cada nota e evento
  * recebido entra na fila de distribuição. Rotas de controle em /__mock/.
+ *
+ * NFS-e e eventos saem assinados de verdade (RSA-SHA256, C14N exclusiva, como
+ * a SEFIN), por uma AC própria do mock: `mock.ca` traz a AC do TLS e a de
+ * assinatura, e serve para `ca` e para `assinatura.raizes` do cliente. Também
+ * como a real: a DPS embutida volta com o bloco Signature reserializado (tags
+ * autofechadas) e a consulta de evento, com dupla codificação UTF-8.
  */
 import { createServer, type Server } from 'node:https';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -12,8 +18,8 @@ import type { AddressInfo } from 'node:net';
 import type { TLSSocket } from 'node:tls';
 import { setTimeout as esperar } from 'node:timers/promises';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { randomBytes } from 'node:crypto';
-import { gerarCertificados } from './certificados.ts';
+import { gerarAssinante, gerarCertificados } from './certificados.ts';
+import { assinarXml, duplaCodificacao, reserializar } from './assinatura.ts';
 
 const compactar = (xml: string): string => gzipSync(Buffer.from(xml, 'utf8')).toString('base64');
 function descompactar(b64: string): string {
@@ -76,8 +82,10 @@ export interface Distribuido {
 
 export interface Mock {
   url: string;
-  /** CA a confiar no cliente (PEM). */
+  /** AC do TLS e AC de assinatura (PEM, dois blocos): use em `ca` e em `assinatura.raizes` do cliente. */
   ca: string;
+  /** Só a AC de assinatura (PEM). */
+  caAssinatura: string;
   /** "MÉTODO /caminho" de cada requisição recebida, em ordem. */
   chamadas: string[];
   /** Handshakes TLS completos (para conferir o reaproveitamento de conexão). */
@@ -91,10 +99,18 @@ export interface Mock {
   loteForcado?: Distribuido[] | undefined;
   /** Agenda falhas para as próximas requisições que casarem com a rota. */
   falhar(rota: string, ...falhas: Falha[]): void;
-  /** Adultera a resposta do POST /nfse (testes de defesa do cliente). */
+  /**
+   * Adultera a resposta do POST /nfse (testes de defesa do cliente), como se a
+   * própria SEFIN errasse: o XML devolvido é assinado de novo.
+   */
   adulterar?: ((resposta: { chaveAcesso: string; xml: string }) => { chaveAcesso: string; xml: string }) | undefined;
-  /** Adultera o XML de evento devolvido no registro e na consulta de eventos. */
+  /** Idem para o XML de evento devolvido no registro e na consulta de eventos (também assinado de novo). */
   adulterarEvento?: ((eventoXml: string) => string) | undefined;
+  /**
+   * Altera a NFS-e ou o evento já assinado, como um intermediário na rede
+   * (emissão, consultas, eventos e distribuição do ADN): a assinatura não confere mais.
+   */
+  interceptar?: ((xml: string) => string) | undefined;
   /** Rejeição de regra: devolve erros para recusar a DPS. */
   regra?: ((dpsXml: string) => MensagemMock[] | undefined) | undefined;
   /** Volta ao estado inicial: sem notas, eventos, falhas, regras nem adulterações. */
@@ -117,6 +133,13 @@ function chaveFalsa(idDps: string, n: number): string {
 export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
   const prazo = op.prazoMs ?? 30_000;
   const tls = op.tls ?? gerarCertificados(['localhost', '127.0.0.1', ...(op.nomes ?? [])]);
+  const assinante = gerarAssinante();
+  const assinarNfse = (xml: string) => assinarXml(xml, 'infNFSe', assinante);
+  const assinarEvento = (xml: string) => assinarXml(xml, 'infEvento', assinante);
+  /** O que sai para o cliente: com a interceptação de teste, se houver. */
+  const saida = (xml: string) => (sim.interceptar ? sim.interceptar(xml) : xml);
+  const servir = (docs: Distribuido[]): Distribuido[] =>
+    sim.interceptar ? docs.map((d) => ({ ...d, ArquivoXml: compactar(saida(descompactar(d.ArquivoXml))) })) : docs;
   const notas = new Map<string, Nota>(); // por chave
   const porDps = new Map<string, string>(); // idDps -> chave
   const eventos = new Map<string, string>();
@@ -125,7 +148,8 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
 
   const sim: Mock = {
     url: '',
-    ca: tls.ca,
+    ca: String(tls.ca).trimEnd() + '\n' + assinante.ca,
+    caAssinatura: assinante.ca,
     chamadas: [],
     conexoes: 0,
     notas,
@@ -143,7 +167,7 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
       sim.chamadas.length = 0;
       sim.distribuidos.length = 0;
       sim.loteAdn = 50;
-      sim.loteForcado = sim.adulterar = sim.adulterarEvento = sim.regra = undefined;
+      sim.loteForcado = sim.adulterar = sim.adulterarEvento = sim.interceptar = sim.regra = undefined;
     },
     fechar: () =>
       new Promise((resolve) => {
@@ -178,14 +202,6 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
   }
   const textoDe = (v: unknown) => (typeof v === 'string' ? v : '');
 
-  /** Assinatura simulada: estrutura do XMLDSig, valores que não conferem. Pesa como a real. */
-  const certB64 = String(tls.cert).replace(/-----[^-]+-----|\s/g, '');
-  const assinatura = (id: string) =>
-    `<Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><SignedInfo><CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/>` +
-    `<SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/><Reference URI="#${id}"><Transforms>` +
-    `<Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/><Transform Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/></Transforms>` +
-    `<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><DigestValue>${randomBytes(32).toString('base64')}</DigestValue></Reference></SignedInfo>` +
-    `<SignatureValue>${randomBytes(256).toString('base64')}</SignatureValue><KeyInfo><X509Data><X509Certificate>${certB64}</X509Certificate></X509Data></KeyInfo></Signature>`;
   /** Autor do evento gerado pela SEFIN: a inscrição da chave (posições 10 a 23; CPF com 000 à esquerda). */
   const autor = (chave: string) => (chave[8] === '1' ? `<CPFAutor>${chave.slice(12, 23)}</CPFAutor>` : `<CNPJAutor>${chave.slice(9, 23)}</CNPJAutor>`);
 
@@ -203,8 +219,8 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
     const cMun = campo(/<cLocEmi>(\d{7})<\/cLocEmi>/) ?? idDps.slice(3, 10);
     const vServ = campo(/<vServ>([\d.]+)<\/vServ>/) ?? '0.00';
     const tribNac = campo(/<cTribNac>(\d{6})<\/cTribNac>/) ?? '010101';
-    const dpsSemDecl = dps.replace(/^<\?xml[^>]*\?>/, '');
-    return (
+    const dpsSemDecl = reserializar(dps.replace(/^<\?xml[^>]*\?>/, ''));
+    return assinarNfse(
       `<?xml version="1.0" encoding="utf-8"?><NFSe versao="${versaoDe(dps)}" xmlns="http://www.sped.fazenda.gov.br/nfse"><infNFSe Id="NFS${chave}">` +
       `<xLocEmi>Município Simulado</xLocEmi><xLocPrestacao>Município Simulado</xLocPrestacao><nNFSe>${n}</nNFSe>` +
       `<cLocIncid>${cMun}</cLocIncid><xLocIncid>Município Simulado</xLocIncid><xTribNac>Serviço simulado ${tribNac}.</xTribNac>` +
@@ -212,7 +228,7 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
       `<dhProc>${agoraBrasilia()}</dhProc><nDFSe>${n}</nDFSe>` +
       `<emit>${insc}${im ? `<IM>${im}</IM>` : ''}<xNome>${nome}</xNome><enderNac><xLgr>Rua Simulada</xLgr><nro>1</nro>` +
       `<xBairro>Centro</xBairro><cMun>${cMun}</cMun><UF>SP</UF><CEP>01001000</CEP></enderNac></emit>` +
-      `<valores><vLiq>${vServ}</vLiq></valores>${dpsSemDecl}</infNFSe>${assinatura(`NFS${chave}`)}</NFSe>`
+      `<valores><vLiq>${vServ}</vLiq></valores>${dpsSemDecl}</infNFSe></NFSe>`
     );
   }
 
@@ -220,10 +236,10 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
   function montarEvento(chave: string, tipo: string, pedido: string): string {
     const ped = pedido.replace(/^<\?xml[^>]*\?>/, '');
     const id = `EVT${chave}${tipo}001`;
-    return (
+    return assinarEvento(
       `<evento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="${versaoDe(ped)}"><infEvento Id="${id}"><verAplic>nfse-lite-mock</verAplic>` +
       `<ambGer>2</ambGer><nSeqEvento>001</nSeqEvento><dhProc>${agoraBrasilia()}</dhProc><nDFSe>${sim.distribuidos.length + 1}</nDFSe>` +
-      `${ped}</infEvento>${assinatura(id)}</evento>`
+      `${ped}</infEvento></evento>`
     );
   }
 
@@ -260,14 +276,15 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
         `<verAplic>ApiDps_v0.0.1</verAplic><dhEvento>${agoraBrasilia()}</dhEvento>${autor(orig!)}<chNFSe>${orig}</chNFSe>` +
         `<e105102><xDesc>Cancelamento de NFS-e por Substituição</xDesc>` +
         `<cMotivo>${cMotivo}</cMotivo>${xMotivo ? `<xMotivo>${xMotivo}</xMotivo>` : ''}<chSubstituta>${chave}</chSubstituta></e105102></infPedReg>` +
-        `${assinatura(`PRE${orig}105102`)}</pedRegEvento>`;
+        `</pedRegEvento>`; // como a real: o pedido que a própria SEFIN gera vai sem assinatura
       const ev = montarEvento(orig!, '105102', ped);
       eventos.set(`${orig}/105102/1`, ev);
       distribuir(orig!, 'EVENTO', ev, 'CANCELAMENTO_POR_SUBSTITUICAO');
     }
     // Como a real: o campo "idDps" traz o Id da NFS-e.
     const resp = sim.adulterar ? sim.adulterar({ chaveAcesso: chave, xml }) : { chaveAcesso: chave, xml };
-    return { status: 201, corpo: { ...base(), idDps: `NFS${chave}`, chaveAcesso: resp.chaveAcesso, nfseXmlGZipB64: compactar(resp.xml), alertas: [] } };
+    const devolvido = sim.adulterar ? assinarNfse(resp.xml) : resp.xml;
+    return { status: 201, corpo: { ...base(), idDps: `NFS${chave}`, chaveAcesso: resp.chaveAcesso, nfseXmlGZipB64: compactar(saida(devolvido)), alertas: [] } };
   }
 
   function distribuir(chave: string, tipo: string, xml: string, tipoEvento?: string) {
@@ -297,14 +314,14 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
       if (sim.loteForcado) {
         const lote = sim.loteForcado;
         sim.loteForcado = undefined;
-        return { status: 200, corpo: { StatusProcessamento: 'DOCUMENTOS_LOCALIZADOS', LoteDFe: lote, ...cab, Erros: [] } };
+        return { status: 200, corpo: { StatusProcessamento: 'DOCUMENTOS_LOCALIZADOS', LoteDFe: servir(lote), ...cab, Erros: [] } };
       }
       // Chave de outro contribuinte (inscrição que não é a do certificado de cliente): 404 E2241, como o real.
       if (inscricao && !p[2]!.slice(9, 23).endsWith(inscricao))
         return nada('E2241', 'Chave de acesso da NFS-e não referencia o contribuinte solicitante e por isso não pode ser compartilhada.');
       const lista = sim.distribuidos.filter((d) => d.ChaveAcesso === p[2]);
       return lista.length
-        ? { status: 200, corpo: { StatusProcessamento: 'DOCUMENTOS_LOCALIZADOS', LoteDFe: lista, ...cab, Erros: [] } }
+        ? { status: 200, corpo: { StatusProcessamento: 'DOCUMENTOS_LOCALIZADOS', LoteDFe: servir(lista), ...cab, Erros: [] } }
         : nada('E2240', 'Nenhum documento localizado - não existem documentos fiscais para a chave de acesso informada.');
     }
     if (cnpj && cpf) return rejeicao([{ Codigo: 'E2244', Descricao: 'Somente um dos campos cnpjConsulta ou cpfConsulta deve ser preenchido.' }]);
@@ -324,7 +341,7 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
       sim.loteForcado = undefined;
       const lote = forcado ?? sim.distribuidos.filter((d) => d.NSU > nsu && daInscricao(d)).slice(0, q.get('lote') === 'false' ? 1 : sim.loteAdn);
       return lote.length
-        ? { status: 200, corpo: { ...tipoConsulta, StatusProcessamento: 'DOCUMENTOS_LOCALIZADOS', LoteDFe: lote, ...cab, Erros: [] } }
+        ? { status: 200, corpo: { ...tipoConsulta, StatusProcessamento: 'DOCUMENTOS_LOCALIZADOS', LoteDFe: servir(lote), ...cab, Erros: [] } }
         : nada('E2220', 'Nenhum documento localizado - não existem documentos fiscais para o contribuinte a partir do NSU informado.', tipoConsulta);
     }
     return { status: 404 }; // como o real: rota inexistente, sem corpo
@@ -423,7 +440,7 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
     } else if (req.method === 'GET' && p[0] === 'nfse' && p.length === 2) {
       const n = notas.get(p[1]!);
       r = n
-        ? { status: 200, corpo: { ...base(), chaveAcesso: n.chave, nfseXmlGZipB64: compactar(n.xml) } }
+        ? { status: 200, corpo: { ...base(), chaveAcesso: n.chave, nfseXmlGZipB64: compactar(saida(n.xml)) } }
         : { status: 404, corpo: { ...base(), erro: { codigo: 'E404', descricao: 'Chave de acesso não encontrada.' } } };
     } else if (req.method === 'POST' && p[0] === 'nfse' && p[2] === 'eventos' && p.length === 3) {
       const ped = descompactar(textoDe(corpo.pedidoRegistroEventoXmlGZipB64));
@@ -436,11 +453,11 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
         const xml = montarEvento(p[1]!, tipo ?? '000000', ped);
         eventos.set(k, xml);
         distribuir(p[1]!, 'EVENTO', xml, tipo === '101101' ? 'CANCELAMENTO' : `E${tipo}`);
-        r = { status: 201, corpo: { ...base(), eventoXmlGZipB64: compactar(sim.adulterarEvento ? sim.adulterarEvento(xml) : xml) } };
+        r = { status: 201, corpo: { ...base(), eventoXmlGZipB64: compactar(saida(sim.adulterarEvento ? assinarEvento(sim.adulterarEvento(xml)) : xml)) } };
       }
     } else if (req.method === 'GET' && p[0] === 'nfse' && p[2] === 'eventos' && p.length === 5) {
       const guardado = eventos.get(`${p[1]}/${p[3]}/${p[4]}`);
-      const xml = guardado && sim.adulterarEvento ? sim.adulterarEvento(guardado) : guardado;
+      const xml = guardado && saida(sim.adulterarEvento ? assinarEvento(sim.adulterarEvento(guardado)) : guardado);
       // Como a real (não o Swagger): lista "eventos", gzip em base64 duas vezes, 404 sem corpo de erro.
       r = xml
         ? {
@@ -453,7 +470,8 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
                   tipoEvento: Number(p[3]),
                   numeroPedidoRegistroEvento: Number(p[4]),
                   dataHoraRecebimento: '2026-12-21T18:38:01.34',
-                  arquivoXml: Buffer.from(compactar(xml)).toString('base64'),
+                  // Como a real: dupla codificação UTF-8 no texto ("Substituição" vira "SubstituiÃ§Ã£o").
+                  arquivoXml: Buffer.from(compactar(duplaCodificacao(xml))).toString('base64'),
                 },
               ],
             },
@@ -491,7 +509,7 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
     (req, res) => {
       const rota = `${req.method} ${new URL(req.url ?? '/', 'https://localhost').pathname}`;
       sim.chamadas.push(rota);
-      // A CA do servidor é pública: sai sem certificado de cliente (curl -k .../__mock/ca > ca.pem).
+      // As AC (TLS e assinatura) são públicas: saem sem certificado de cliente (curl -k .../__mock/ca > ca.pem).
       if (rota === 'GET /__mock/ca') {
         res.writeHead(200, { 'Content-Type': 'application/x-pem-file', 'Content-Length': Buffer.byteLength(sim.ca) });
         return void res.end(sim.ca);

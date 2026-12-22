@@ -40,9 +40,9 @@ Downloads no último mês, pelo npm: `open-nfse` ~18,5 mil, `@useinvio/nfse-sdk`
 | Dependências em runtime | **0** | `package.json` |
 | Pacote principal instalado | ≤ 300 KB (medido em 21/12: 347 KB, dos quais 223 KB são tipos gerados com documentação; o runtime tem 108 KB) | soma dos bytes do `node_modules` |
 | Bundle do caminho "emitir" (min + gzip) | ≤ 50 KB | esbuild + metafile |
-| Cold start (`import` + carregar o certificado) | ≥ 3× mais rápido que a mediana dos concorrentes (medido em 21/12, com a 1ª DPS: 6,2×) | `packages/bench`, processo novo por rodada |
-| Memória para 1.000 emissões contra o mock | ≥ 3× menos RSS **acima do piso do Node** que a mediana (medido em 21/12: 1,4 MB contra 151 MB; no absoluto, 103 MB contra 252 MB, ou 2,5×) | `maxRSS` do processo menos o da referência `node:https` puro, mesmas requisições |
-| Vazão (montar + assinar + compactar a DPS) | ≥ 2× a mediana (medido em 21/12: 5,2×) | `packages/bench`, laço próprio com `performance.now()` |
+| Cold start (`import` + carregar o certificado) | ≥ 3× mais rápido que a mediana dos concorrentes (medido em 22/12, com a 1ª DPS: 5,8×) | `packages/bench`, processo novo por rodada |
+| Memória para 1.000 emissões contra o mock | ≥ 3× menos RSS **acima do piso do Node** que a mediana (medido em 22/12, já conferindo a assinatura da SEFIN: 7,5 MB contra 133 MB, ou 18×; no absoluto, 113 MB contra 238 MB, ou 2,1×) | `maxRSS` do processo menos o da referência `node:https` puro, mesmas requisições |
+| Vazão (montar + assinar + compactar a DPS) | ≥ 2× a mediana (medido em 22/12: 5,2×) | `packages/bench`, laço próprio com `performance.now()` |
 
 Se o spike mostrar que alguma meta é irreal, ajustamos o número e publicamos o resultado verdadeiro, com o mesmo método para todos.
 
@@ -217,8 +217,11 @@ O ponto de decisão é o fim da S0. Se o spike falhar em ler o .pfx ou em ter a 
 
 ### Anotado na revisão do Codex (S1 e S2, clientes SEFIN e ADN)
 
-- **Verificar a assinatura da SEFIN** na NFS-e, nos eventos (inclusive o `e105102` da substituição) e nos documentos do ADN. Hoje a conferência é estrutural: chave e Id lidos pela estrutura, DPS e pedido de evento embutidos byte a byte, sem comentário, CDATA ou PI. A autenticidade vem do TLS com o endereço oficial. Achado MÉDIA repetido nas revisões de S2; anotado com o acordo do mantenedor em 21/12/2026, como **entrega própria, depois da compactação dos descritores** (que libera espaço no orçamento). Escopo:
-  - canonicalizador de entrada C14N 1.0 (a SEFIN reserializa com tags autofechadas, fora da forma canônica);
-  - verificação do SignedInfo e do digest do elemento referenciado;
-  - cadeia do certificado até a raiz ICP-Brasil e identidade do signatário (sem isso, um servidor falso assinaria com o próprio certificado). Sem dependências: `node:crypto` (`X509Certificate.verify`).
+- ~~**Verificar a assinatura da SEFIN**~~ **entregue em 22/12/2026** (anotado nas revisões de S2):
+  - NFS-e, eventos (inclusive o `e105102`) e documentos do ADN;
+  - canonicalizador de entrada C14N 1.0, inclusiva e exclusiva, conferido contra o `xmllint`;
+  - estrutura estrita contra *signature wrapping*;
+  - cadeia até a raiz ICP-Brasil v5 pelas AC da SERPRO embutidas, titular `*.nfse.gov.br`.
+
+  Na produção restrita, a SEFIN assina com C14N exclusiva e devolve o texto da consulta de evento com dupla codificação UTF-8; o cliente conserta. Detalhes em `docs/sefin.md`. Fica para depois: revogação (LCR/OCSP).
 - **Limpar o histórico antes de abrir o repositório:** o commit a369232 (na main) tem uma chave de acesso real num teste, já trocada por fictícia no commit seguinte.

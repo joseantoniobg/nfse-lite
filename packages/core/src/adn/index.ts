@@ -4,8 +4,9 @@
  * todas seguras de repetir.
  */
 import { setTimeout as esperar } from 'node:timers/promises';
-import { campo, ErroComunicacao, ErroSefin, mensagens, texto, type MensagemSefin } from '../sefin/erros.ts';
+import { campo, ErroAssinatura, ErroComunicacao, ErroSefin, mensagens, texto, type MensagemSefin } from '../sefin/erros.ts';
 import { criarTransporte, descompactar, type RespostaHttp } from '../sefin/http.ts';
+import { AssinaturaInvalida, criarConferencia, type Conferencia, type OpcoesAssinatura } from '../sign/confianca.ts';
 import { chaveDoId, marcacaoSimples } from '../xml/id.ts';
 
 export type Ambiente = 'producao' | 'producaoRestrita';
@@ -27,6 +28,12 @@ export interface OpcoesAdn {
   /** Tentativas em falhas de comunicação. Padrão: 3. */
   tentativas?: number;
   espera?: (tentativa: number) => number;
+  /**
+   * Conferência da assinatura da SEFIN nas NFS-e e nos eventos distribuídos
+   * (como em `criarClienteSefin`). Padrão: ligada, ICP-Brasil; `false` desliga.
+   * DPS e pedidos de evento, assinados pelo contribuinte, não são conferidos.
+   */
+  assinatura?: OpcoesAssinatura | false;
 }
 
 export type TipoDocumento = 'NFSE' | 'EVENTO' | 'DPS' | 'PEDIDO_REGISTRO_EVENTO' | 'CNC' | (string & {});
@@ -143,12 +150,12 @@ const chaveNoXml = (tipo: string, xml: string): string | undefined =>
   tipo === 'NFSE' ? chaveDoId(xml, 'NFSe', 'infNFSe', 'NFS') : chaveDoId(xml, 'evento', 'infEvento', 'EVT', 9);
 
 /**
- * Um documento do lote. XML ilegível ou de outra chave é erro (com o NSU),
- * nunca um lote menor em silêncio: pular um documento perderia uma nota ou um
- * cancelamento. NFS-e e evento precisam trazer no XML a chave dos metadados.
- * A assinatura do XML não é conferida aqui.
+ * Um documento do lote. XML ilegível, de outra chave ou com assinatura que não
+ * confere é erro (com o NSU), nunca um lote menor em silêncio: pular um
+ * documento perderia uma nota ou um cancelamento. NFS-e e evento precisam
+ * trazer no XML a chave dos metadados e a assinatura da SEFIN.
  */
-function documento(d: Record<string, unknown>): DocumentoDistribuido {
+async function documento(d: Record<string, unknown>, conferir: Conferencia | undefined): Promise<DocumentoDistribuido> {
   const nsu = Number(campo(d, 'NSU'));
   if (!Number.isSafeInteger(nsu)) throw new Error('documento do ADN sem NSU');
   const b64 = texto(d, 'ArquivoXml');
@@ -163,6 +170,14 @@ function documento(d: Record<string, unknown>): DocumentoDistribuido {
   const tipo = texto(d, 'TipoDocumento') ?? '';
   if ((tipo === 'NFSE' || tipo === 'EVENTO') && (!CHAVE.test(chaveAcesso) || !marcacaoSimples(xml) || chaveNoXml(tipo, xml) !== chaveAcesso))
     throw new Error(`documento NSU ${nsu} do ADN: o XML (${tipo}) não traz a chave de acesso informada nos metadados`);
+  if (conferir && (tipo === 'NFSE' || tipo === 'EVENTO')) {
+    try {
+      xml = await conferir(xml, tipo === 'NFSE' ? 'NFSe' : 'evento', tipo === 'NFSE' ? 'infNFSe' : 'infEvento', false);
+    } catch (e) {
+      if (e instanceof AssinaturaInvalida) throw new ErroAssinatura(`documento NSU ${nsu} do ADN`, e.message, false, e);
+      throw e;
+    }
+  }
   const doc: DocumentoDistribuido = { nsu, chaveAcesso, tipo, xml };
   const tipoEvento = texto(d, 'TipoEvento');
   if (tipoEvento) doc.tipoEvento = tipoEvento;
@@ -181,6 +196,12 @@ export function criarClienteAdn(op: OpcoesAdn): ClienteAdn {
   });
   const tentativas = Math.max(1, op.tentativas ?? 3);
   const espera = op.espera ?? ((n: number) => 1000 * 3 ** (n - 1));
+  const conferir = criarConferencia(op.assinatura);
+  const lerDocumentos = async (lista: unknown[]): Promise<DocumentoDistribuido[]> => {
+    const docs: DocumentoDistribuido[] = [];
+    for (const d of lista) if (d && typeof d === 'object') docs.push(await documento(d as Record<string, unknown>, conferir));
+    return docs;
+  };
 
   /** GET com repetição em falha de comunicação (consulta: sempre seguro repetir). */
   async function get(caminho: string): Promise<RespostaHttp> {
@@ -249,7 +270,7 @@ export function criarClienteAdn(op: OpcoesAdn): ClienteAdn {
     if (naoEncontrado(r, ['E2220', 'E2230']) || (r.status === 200 && status === 'NENHUM_DOCUMENTO_LOCALIZADO')) return { ...base, documentos: [], ultimoNsu: nsu, fim: true };
     const lista = campo(r.json, 'LoteDFe');
     if (r.status !== 200 || !Array.isArray(lista)) throw new ErroSefin('distribuição', r.status, errosDe(r), r.texto);
-    const documentos = lista.filter((d): d is Record<string, unknown> => !!d && typeof d === 'object').map(documento);
+    const documentos = await lerDocumentos(lista);
     const ultimoNsu = documentos.reduce((m, d) => Math.max(m, d.nsu), nsu);
     return { ...base, documentos, ultimoNsu, fim: documentos.length === 0 };
   }
@@ -280,7 +301,7 @@ export function criarClienteAdn(op: OpcoesAdn): ClienteAdn {
     if (naoEncontrado(r, ['E2240'])) return [];
     const lista = campo(r.json, 'LoteDFe');
     if (r.status !== 200 || !Array.isArray(lista)) throw new ErroSefin('consulta de eventos no ADN', r.status, errosDe(r), r.texto);
-    const docs = lista.filter((d): d is Record<string, unknown> => !!d && typeof d === 'object').map(documento);
+    const docs = await lerDocumentos(lista);
     const alheio = docs.find((d) => d.chaveAcesso !== chaveAcesso);
     if (alheio) throw new Error(`documento NSU ${alheio.nsu} do ADN é de outra chave de acesso, não da consultada`);
     return docs;

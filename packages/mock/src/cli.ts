@@ -7,7 +7,8 @@
  * Ferramenta de teste: sem --ca-clientes, qualquer certificado de cliente entra.
  * Não exponha fora da sua máquina ou da rede do CI.
  *
- * Grava a CA do servidor no arquivo de --ca (o cliente precisa confiar nela; também
+ * Grava no arquivo de --ca as AC do TLS e da assinatura das NFS-e e eventos (o
+ * cliente confia nelas em `ca` e em `assinatura.raizes`; também
  * sai em GET /__mock/ca) e imprime o endereço. Controle: POST /__mock/falhar,
  * /__mock/rejeitar, /__mock/limpar; GET /__mock/estado.
  */

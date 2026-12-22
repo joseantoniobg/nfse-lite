@@ -44,11 +44,36 @@ export class ErroSefin extends Error {
  * (`ClienteSefin.emitir` já faz isso).
  */
 export class ErroComunicacao extends Error {
-  override readonly name = 'ErroComunicacao';
+  override readonly name: string = 'ErroComunicacao';
   readonly enviado: boolean;
   constructor(mensagem: string, enviado: boolean, causa?: unknown) {
     super(mensagem, causa === undefined ? undefined : { cause: causa });
     this.enviado = enviado;
+  }
+}
+
+/**
+ * A resposta chegou, mas a assinatura da SEFIN no documento (NFS-e ou evento)
+ * não confere: conteúdo alterado no caminho, servidor que não é a SEFIN ou
+ * certificado fora da cadeia confiável. Não é recusa da SEFIN: na emissão e no
+ * registro de evento (`enviado`), o pedido pode ter sido processado; consulte
+ * antes de repetir. Se a SEFIN trocou de AC, informe-a em
+ * `assinatura.intermediarias` (ou atualize o SDK).
+ */
+export class ErroAssinatura extends ErroComunicacao {
+  override readonly name: string = 'ErroAssinatura';
+  readonly operacao: string;
+  /** O que não conferiu, em pt-BR. */
+  readonly motivo: string;
+  constructor(operacao: string, motivo: string, enviado: boolean, causa?: unknown) {
+    super(
+      `${operacao}: a assinatura da SEFIN no documento devolvido não confere (${motivo})` +
+        (enviado ? '; o pedido pode ter sido processado: consulte antes de repetir' : ''),
+      enviado,
+      causa,
+    );
+    this.operacao = operacao;
+    this.motivo = motivo;
   }
 }
 

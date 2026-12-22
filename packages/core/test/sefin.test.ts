@@ -31,7 +31,7 @@ before(async () => {
   const { senha } = JSON.parse(readFileSync(join(fixtures, 'manifest.json'), 'utf8'));
   cert = await carregarCertificado({ arquivo: join(fixtures, 'moderno-aes256-sha256.pfx'), senha });
   sim = await iniciarSimulador();
-  cliente = criarClienteSefin({ certificado: cert, ambiente: 'producaoRestrita', url: sim.url, ca: sim.ca, timeoutMs: 500, espera: () => 10 });
+  cliente = criarClienteSefin({ certificado: cert, ambiente: 'producaoRestrita', url: sim.url, ca: sim.ca, assinatura: { raizes: [sim.ca] }, timeoutMs: 500, espera: () => 10 });
 });
 after(async () => {
   cliente.fechar();
@@ -55,7 +55,10 @@ test('emite e devolve a NFS-e com a DPS dentro', async () => {
   assert.equal(nota.recuperada, false);
   assert.equal(nota.idDps, idDe(xml));
   assert.equal(nota.chaveAcesso.length, 50);
-  assert.ok(nota.nfseXml.includes(xml.replace(/^<\?xml[^>]*\?>/, '')));
+  // A infDPS vem byte a byte; o bloco Signature da DPS, reserializado com tags autofechadas (como na real).
+  const inf = (x: string) => x.slice(x.indexOf('<infDPS'), x.indexOf('</infDPS>'));
+  assert.equal(inf(nota.nfseXml), inf(xml));
+  assert.match(nota.nfseXml, /<CanonicalizationMethod Algorithm="[^"]+" \/>/);
   assert.equal(nota.tipoAmbiente, 2);
   assert.deepEqual(sim.chamadas, ['POST /nfse']);
 });
@@ -352,7 +355,7 @@ test('descompactar aceita gzip em base64, base64 duplo e XML puro', async () => 
 });
 
 test('resposta acima do limite é cortada, com e sem Content-Length', async () => {
-  const pequeno = criarClienteSefin({ certificado: cert, ambiente: 'producaoRestrita', url: sim.url, ca: sim.ca, limiteResposta: 1024 * 1024 });
+  const pequeno = criarClienteSefin({ certificado: cert, ambiente: 'producaoRestrita', url: sim.url, ca: sim.ca, assinatura: { raizes: [sim.ca] }, limiteResposta: 1024 * 1024 });
   for (const falha of ['gigante', 'gigante-sem-tamanho'] as const) {
     sim.falhar('GET /nfse', falha);
     await assert.rejects(pequeno.consultarNfse('0'.repeat(50)), (e: unknown) => e instanceof ErroComunicacao && /limite/.test(e.message), falha);
@@ -378,10 +381,10 @@ test('sem certificado de cliente válido, a conexão é recusada', async () => {
   const { senha } = JSON.parse(readFileSync(join(fixtures, 'manifest.json'), 'utf8'));
   const ecpf = await carregarCertificado({ arquivo: join(fixtures, 'outros', 'ecpf.pfx'), senha });
   // Outro certificado da mesma AC passa no TLS; sem certificado, não.
-  const ok = criarClienteSefin({ certificado: ecpf, ambiente: 'producaoRestrita', url: sim.url, ca: sim.ca });
+  const ok = criarClienteSefin({ certificado: ecpf, ambiente: 'producaoRestrita', url: sim.url, ca: sim.ca, assinatura: { raizes: [sim.ca] } });
   assert.equal(await ok.consultarNfse('0'.repeat(50)), null);
   ok.fechar();
-  const semCert = criarClienteSefin({ certificado: { key: '', cert: '' }, ambiente: 'producaoRestrita', url: sim.url, ca: sim.ca, tentativas: 1 });
+  const semCert = criarClienteSefin({ certificado: { key: '', cert: '' }, ambiente: 'producaoRestrita', url: sim.url, ca: sim.ca, assinatura: { raizes: [sim.ca] }, tentativas: 1 });
   await assert.rejects(semCert.consultarNfse('0'.repeat(50)), ErroComunicacao);
   semCert.fechar();
 });

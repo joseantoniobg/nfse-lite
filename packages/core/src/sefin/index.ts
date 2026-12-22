@@ -2,11 +2,13 @@
  * Cliente da SEFIN Nacional: emissão (idempotente), consultas e eventos.
  */
 import { setTimeout as esperar } from 'node:timers/promises';
-import { campo, ErroComunicacao, ErroSefin, mensagens, texto, type MensagemSefin } from './erros.ts';
+import { campo, ErroAssinatura, ErroComunicacao, ErroSefin, mensagens, texto, type MensagemSefin } from './erros.ts';
 import { compactar, criarTransporte, descompactar, type RespostaHttp, type Transporte } from './http.ts';
+import { AssinaturaInvalida, criarConferencia, type OpcoesAssinatura } from '../sign/confianca.ts';
 import { chaveDoId, idDoElemento, marcacaoSimples, ocorrencias } from '../xml/id.ts';
 
-export { ErroComunicacao, ErroSefin, type MensagemSefin } from './erros.ts';
+export { ErroAssinatura, ErroComunicacao, ErroSefin, type MensagemSefin } from './erros.ts';
+export type { CertificadoConfiavel, OpcoesAssinatura } from '../sign/confianca.ts';
 export { compactar, descompactar } from './http.ts';
 
 export type Ambiente = 'producao' | 'producaoRestrita';
@@ -41,6 +43,14 @@ export interface OpcoesCliente {
   tentativas?: number;
   /** Espera antes da tentativa n (1, 2...), em ms. Padrão: 1 s, 3 s, 9 s... */
   espera?: (tentativa: number) => number;
+  /**
+   * Conferência da assinatura da SEFIN nas NFS-e e nos eventos devolvidos.
+   * Padrão: ligada, com a raiz ICP-Brasil v5 e as AC da SERPRO embutidas e
+   * titular `*.nfse.gov.br`. Para um simulador, passe a AC de assinatura dele
+   * em `raizes`; `false` desliga (a autenticidade passa a vir só do TLS).
+   * Falha vira `ErroAssinatura`.
+   */
+  assinatura?: OpcoesAssinatura | false;
 }
 
 export interface Processamento {
@@ -55,8 +65,7 @@ export interface NfseEmitida extends Processamento {
   idDps: string;
   /**
    * XML da NFS-e gerada pela SEFIN (inclui a DPS assinada). O cliente confere
-   * a chave e que a DPS dentro é a enviada; a assinatura da NFS-e em si ainda
-   * não é verificada (a autenticidade vem do TLS com a SEFIN).
+   * a chave, que a DPS dentro é a enviada e a assinatura da SEFIN.
    */
   nfseXml: string;
   alertas: MensagemSefin[];
@@ -71,8 +80,8 @@ export interface NfseEmitida extends Processamento {
 export interface Evento extends Processamento {
   /**
    * XML do evento gerado pela SEFIN. O cliente confere a estrutura (Id desta
-   * chave, tipo e sequência; no registro, o pedido enviado dentro), não a
-   * assinatura da SEFIN: a origem vem do TLS com o endereço oficial.
+   * chave, tipo e sequência; no registro, o pedido enviado dentro) e a
+   * assinatura da SEFIN.
    */
   eventoXml: string;
   /** Só na consulta. */
@@ -168,9 +177,7 @@ function identidade(xml: string, raiz: 'DPS' | 'pedRegEvento', inf: 'infDPS' | '
 }
 
 /**
- * Conferência estrutural, não autenticação: um evento montado com Id válido
- * e o pedido genuíno passa. Verificar a assinatura da SEFIN no evento (e na
- * NFS-e) está no plano; até lá, a origem vem do TLS com o endereço oficial.
+ * Conferência estrutural (a autenticidade vem da assinatura, conferida à parte).
  *
  * Confere um evento devolvido pela SEFIN: Id <evento><infEvento
  * Id="EVT{chave}{tipo}{seq, 3 dígitos}"> lido pela estrutura, sem marcação
@@ -193,9 +200,8 @@ function erroEvento(operacao: string, status: number, descricao: string, respost
 }
 
 /**
- * Confere que a NFS-e é desta chave e foi gerada a partir desta DPS. Não é
- * prova criptográfica de que a SEFIN emitiu a nota (isso exige verificar a
- * assinatura da própria NFS-e): protege contra resposta trocada ou corrompida.
+ * Confere que a NFS-e é desta chave e foi gerada a partir desta DPS: protege
+ * contra resposta trocada. Que foi a SEFIN quem a emitiu, diz a assinatura.
  */
 function divergencia(nfseXml: string, chaveAcesso: string, dpsXml: string): 'chave' | 'dps' | undefined {
   // Lida pela estrutura (raiz NFSe, primeiro filho infNFSe) e sem comentário,
@@ -237,6 +243,20 @@ export function criarClienteSefin(op: OpcoesCliente): ClienteSefin {
   });
   const tentativas = Math.max(1, op.tentativas ?? 3);
   const espera = op.espera ?? ((n: number) => 1000 * 3 ** (n - 1));
+  const conferir = criarConferencia(op.assinatura);
+
+  /** Confere a assinatura da SEFIN; `enviado`: o pedido que gerou o documento pode ter sido processado. */
+  /** Devolve o XML conferido (sem a dupla codificação, se a assinatura confirmar o conserto). */
+  async function autenticar(xml: string, raiz: 'NFSe' | 'evento', operacao: string, enviado: boolean): Promise<string> {
+    if (!conferir) return xml;
+    try {
+      // Resposta a um pedido nosso (enviado) é nova: validade dos certificados avaliada agora.
+      return await conferir(xml, raiz, raiz === 'NFSe' ? 'infNFSe' : 'infEvento', enviado);
+    } catch (e) {
+      if (e instanceof AssinaturaInvalida) throw new ErroAssinatura(operacao, e.message, enviado, e);
+      throw e;
+    }
+  }
 
   async function chamar(metodo: string, caminho: string, corpo?: unknown): Promise<RespostaHttp> {
     const r = await transporte.requisitar(metodo, new URL(base + caminho), corpo);
@@ -272,7 +292,12 @@ export function criarClienteSefin(op: OpcoesCliente): ClienteSefin {
     if (r.status === 404) return null;
     const b64 = texto(r.json, 'nfseXmlGZipB64');
     if (r.status !== 200 || !b64) throw new ErroSefin('consulta da NFS-e', r.status, errosDe(r), r.texto);
-    return { ...processamento(r.json), chaveAcesso: texto(r.json, 'chaveAcesso') ?? chaveAcesso, nfseXml: descompactar(b64) };
+    const recebido = descompactar(b64);
+    // A assinatura prova a origem, não que é a nota pedida: o Id assinado tem de ser desta chave.
+    if (!marcacaoSimples(recebido) || chaveDoId(recebido, 'NFSe', 'infNFSe', 'NFS') !== chaveAcesso)
+      throw erroEvento('consulta da NFS-e', r.status, `a NFS-e devolvida não é a da chave ${chaveAcesso}`, r.texto);
+    const nfseXml = await autenticar(recebido, 'NFSe', 'consulta da NFS-e', false);
+    return { ...processamento(r.json), chaveAcesso, nfseXml };
   }
 
   /** Busca a NFS-e já gerada para a DPS e confere que é desta DPS. */
@@ -336,12 +361,14 @@ export function criarClienteSefin(op: OpcoesCliente): ClienteSefin {
         // Defesa: nunca devolver como desta DPS uma nota que não a contém.
         const problema = divergencia(nfseXml, chaveAcesso, dpsXml);
         if (problema) throw erroDivergencia(r.status, chaveAcesso, problema, r.texto);
+        // A nota provavelmente existe: ErroAssinatura com enviado, para consultar antes de reenviar.
+        const conferido = await autenticar(nfseXml, 'NFSe', 'emissão', true);
         return {
           ...processamento(r.json),
           chaveAcesso,
           // Não usar o "idDps" da resposta: na prática ele traz o Id da NFS-e ("NFS...").
           idDps,
-          nfseXml,
+          nfseXml: conferido,
           alertas: mensagens(campo(r.json, 'alertas')),
           recuperada: false,
         };
@@ -403,7 +430,7 @@ export function criarClienteSefin(op: OpcoesCliente): ClienteSefin {
         const eventoXml = descompactar(b64);
         if (!eventoConfere(eventoXml, chaveAcesso, tipo, undefined, pedidoXml))
           throw erroEvento('registro de evento', r.status, 'o evento devolvido não contém o pedido enviado, ou não é desta chave e tipo', r.texto);
-        return { ...processamento(r.json), eventoXml, recuperado: false };
+        return { ...processamento(r.json), eventoXml: await autenticar(eventoXml, 'evento', 'registro de evento', true), recuperado: false };
       }
       // Recusa: se o mesmo pedido já está registrado (reenvio), devolver o evento.
       const erro = new ErroSefin('registro de evento', r.status, errosDe(r), r.texto);
@@ -451,6 +478,8 @@ export function criarClienteSefin(op: OpcoesCliente): ClienteSefin {
       const ev: Evento = { ...processamento(r.json), eventoXml: descompactar(b64) };
       if (!eventoConfere(ev.eventoXml, chaveAcesso, tipo, numSeqEvento))
         throw erroEvento('consulta de evento', r.status, `o evento devolvido não é o ${tipo} nº ${numSeqEvento} desta chave`, r.texto);
+      // Na consulta, a SEFIN real devolve o texto com dupla codificação UTF-8 (a assinatura cobre o certo).
+      ev.eventoXml = await autenticar(ev.eventoXml, 'evento', 'consulta de evento', false);
       const recebido = texto(item, 'dataHoraRecebimento');
       if (recebido) ev.dataHoraRecebimento = recebido;
       return ev;

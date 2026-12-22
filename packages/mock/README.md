@@ -21,16 +21,20 @@ import { iniciarMock } from '@nfse-lite/mock';
 import { criarClienteSefin } from 'nfse-lite/sefin';
 
 const mock = await iniciarMock();
-const sefin = criarClienteSefin({ certificado, ambiente: 'producaoRestrita', url: mock.url, ca: mock.ca });
+const sefin = criarClienteSefin({ certificado, ambiente: 'producaoRestrita', url: mock.url, ca: mock.ca, assinatura: { raizes: [mock.ca] } });
 
 mock.falhar('POST /nfse', 'reset-depois'); // a próxima emissão é processada e a resposta se perde
 mock.regra = (dps) => (dps.includes('<cTribNac>99') ? [{ Codigo: 'E0310', Descricao: '...' }] : undefined);
+mock.interceptar = (xml) => xml.replace('<cStat>100', '<cStat>101'); // altera o XML já assinado, como um intermediário na rede
+// mock.adulterar / mock.adulterarEvento: a "SEFIN" devolve outro conteúdo, assinado de novo
 // mock.notas, mock.distribuidos, mock.chamadas: o estado, para conferir nos testes
 mock.limpar();
 await mock.fechar();
 ```
 
 - **TLS:** a CA e o certificado do servidor (EC P-256, para `localhost` e `127.0.0.1`) são gerados na hora, em milissegundos e sem OpenSSL. O cliente confia em `mock.ca`. Para mais nomes, use `iniciarMock({ nomes: ['meu-host'] })`.
+- **Assinatura:** a NFS-e e os eventos saem assinados de verdade, como a SEFIN assina: RSA-SHA256, C14N exclusiva e tags autofechadas. A assinatura é de uma AC própria do mock (`mock.caAssinatura`). `mock.ca` traz as duas AC, do TLS e de assinatura, e serve em `ca` e em `assinatura.raizes` do cliente. O CN não imita o da SEFIN: um cliente só aceita o mock se confiar nele explicitamente.
+- **Como a SEFIN real:** a DPS volta embutida com o bloco `Signature` reserializado (tags autofechadas), e a consulta de evento traz o texto com dupla codificação UTF-8 ("SubstituiÃ§Ã£o"), mas a assinatura cobre o texto certo.
 - **Certificado de cliente:** é obrigatório (sem ele, 401). Por padrão o mock aceita qualquer um, inclusive o seu A1. Com `caClientes`, só os emitidos por essa CA conectam.
 - **Prazos:** a requisição inteira tem que chegar em `prazoMs` (padrão 30 s), e a conexão ociosa cai no dobro disso. O teto é de 256 conexões.
 - **Contribuinte:** o mock lê o CNPJ ou CPF do CN no formato ICP-Brasil (`RAZÃO SOCIAL:12345678000195`). A consulta de eventos devolve E2241 para chaves de outro contribuinte.
@@ -61,7 +65,7 @@ Para programar os cenários, há rotas de controle. Elas exigem certificado de c
 
 | Rota | Corpo | Efeito |
 |---|---|---|
-| `GET /__mock/ca` | | A CA do servidor, em PEM (não exige certificado de cliente) |
+| `GET /__mock/ca` | | As AC do TLS e de assinatura, em PEM (não exige certificado de cliente) |
 | `GET /__mock/estado` | | `{ notas, eventos, distribuidos, chamadas }` |
 | `POST /__mock/falhar` | `{ "rota": "POST /nfse", "falhas": ["reset-depois"] }` | Agenda as falhas para as próximas requisições da rota |
 | `POST /__mock/rejeitar` | `{ "erros": [{ "Codigo": "E0187", "Descricao": "..." }], "vezes": 1 }` | Recusa as próximas DPS com esses erros |
@@ -70,6 +74,6 @@ Para programar os cenários, há rotas de controle. Elas exigem certificado de c
 ## Ainda não faz
 
 - **Validar o XML contra o XSD:** a validação no cliente (`nfse-lite/dps`) já cobre o leiaute.
-- **Conferir a assinatura da DPS:** depende do canonicalizador de entrada previsto no plano.
+- **Conferir a assinatura da DPS:** o mock não importa o SDK, e a canonicalização dele é simplificada.
 
-O mock aceita qualquer DPS com `infDPS` e Id. A NFS-e e os eventos que ele devolve seguem a sequência do XSD 1.02, validada nos testes com `xmllint`. A assinatura deles é só estrutural: os valores não conferem.
+O mock aceita qualquer DPS com `infDPS` e Id. A NFS-e e os eventos que ele devolve seguem a sequência do XSD 1.02, validada nos testes com `xmllint`. A assinatura deles é simplificada da mesma forma: vale para o XML que o próprio mock monta e para uma DPS em forma canônica, como a do nfse-lite.

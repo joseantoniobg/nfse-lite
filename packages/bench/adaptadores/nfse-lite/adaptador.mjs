@@ -18,7 +18,7 @@ export async function dps(certificado, n) {
 }
 
 export async function cliente(certificado, { url, ca }) {
-  const sefin = criarClienteSefin({ certificado, ambiente: 'producaoRestrita', url, ca });
+  const sefin = criarClienteSefin({ certificado, ambiente: 'producaoRestrita', url, ca, assinatura: { raizes: [ca] } });
   return {
     async emitir(n) {
       return (await sefin.emitir(await montar(certificado, n))).chaveAcesso;
