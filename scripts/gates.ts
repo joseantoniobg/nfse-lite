@@ -54,7 +54,7 @@ if (!bloqueios.length) ok(`zero dependências em core e mock (${imports} imports
 
 // ---------- 2. tamanho ----------
 const ORCAMENTO_EMISSAO_GZ = 50 * 1024;
-const ORCAMENTO_RUNTIME_JS = 150 * 1024; // sem os dados carregados sob demanda (catálogo de erros)
+const ORCAMENTO_RUNTIME_JS = 200 * 1024; // sem os dados carregados sob demanda (catálogo de erros)
 const ORCAMENTO_CATALOGO = 45 * 1024;
 const out = mkdtempSync(join(tmpdir(), 'nfse-lite-gate-'));
 try {
@@ -68,19 +68,26 @@ try {
   // dinâmico), menos o outro leiaute e o catálogo de erros, os dois sob demanda.
   // Módulos fora da emissão (adn, erros) não contam.
   const foraDaEmissao = (f: string) => /v1_01\.schema\.js$/.test(f) || ehCatalogo(f);
-  const alcancados = new Set<string>();
-  const fila = ['cert', 'dps', 'sefin'].map((m) => join(out, m, 'index.js'));
-  for (let f = fila.pop(); f; f = fila.pop()) {
-    if (alcancados.has(f) || foraDaEmissao(f)) continue;
-    if (!existsSync(f)) throw new Error(`módulo do caminho de emissão não encontrado: ${relative(out, f)}`);
-    alcancados.add(f);
-    for (const m of readFileSync(f, 'utf8').matchAll(/(?:^|[^.\w])(?:import|export)\s[^'"]*?from\s*['"](\.[^'"]+)['"]|import\(\s*['"](\.[^'"]+)['"]\s*\)/g))
-      fila.push(join(dirname(f), (m[1] ?? m[2])!));
-  }
-  const emissao = js.filter((f) => alcancados.has(f));
-  const gz = gzipSync(Buffer.concat(emissao.map((f) => readFileSync(f)))).length;
   const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
-  (gz <= ORCAMENTO_EMISSAO_GZ ? ok : bloqueia)(`caminho de emissão ${kb(gz)} gzip, ${emissao.length} módulos (orçamento ${kb(ORCAMENTO_EMISSAO_GZ)})`);
+  const caminho = (entradas: string[]) => {
+    const alcancados = new Set<string>();
+    const fila = entradas.map((m) => join(out, m));
+    for (let f = fila.pop(); f; f = fila.pop()) {
+      if (alcancados.has(f) || foraDaEmissao(f)) continue;
+      if (!existsSync(f)) throw new Error(`módulo do caminho de emissão não encontrado: ${relative(out, f)}`);
+      alcancados.add(f);
+      for (const m of readFileSync(f, 'utf8').matchAll(/(?:^|[^.\w])(?:import|export)\s[^'"]*?from\s*['"](\.[^'"]+)['"]|import\(\s*['"](\.[^'"]+)['"]\s*\)/g))
+        fila.push(join(dirname(f), (m[1] ?? m[2])!));
+    }
+    const emissao = js.filter((f) => alcancados.has(f));
+    return { gz: gzipSync(Buffer.concat(emissao.map((f) => readFileSync(f)))).length, n: emissao.length };
+  };
+  const base = ['cert/index.js', 'dps/index.js', 'sefin/index.js'];
+  const e1 = caminho(base);
+  (e1.gz <= ORCAMENTO_EMISSAO_GZ ? ok : bloqueia)(`caminho de emissão ${kb(e1.gz)} gzip, ${e1.n} módulos (orçamento ${kb(ORCAMENTO_EMISSAO_GZ)})`);
+  // Com o montador de DPS (nfse-lite/montar), que traz as regras do IBS/CBS.
+  const e2 = caminho([...base, 'dps/montar.js']);
+  (e2.gz <= ORCAMENTO_EMISSAO_GZ ? ok : bloqueia)(`caminho de emissão com o montador ${kb(e2.gz)} gzip, ${e2.n} módulos (orçamento ${kb(ORCAMENTO_EMISSAO_GZ)})`);
   (runtime <= ORCAMENTO_RUNTIME_JS ? ok : bloqueia)(`JS de runtime ${kb(runtime)} (orçamento ${kb(ORCAMENTO_RUNTIME_JS)})`);
   (catalogo > 0 && catalogo <= ORCAMENTO_CATALOGO ? ok : bloqueia)(`catálogo de erros ${kb(catalogo)}, sob demanda (orçamento ${kb(ORCAMENTO_CATALOGO)})`);
 } catch (e) {

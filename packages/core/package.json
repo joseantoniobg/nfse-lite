@@ -17,6 +17,10 @@
       "types": "./dist/dps/index.d.ts",
       "default": "./dist/dps/index.js"
     },
+    "./montar": {
+      "types": "./dist/dps/montar.d.ts",
+      "default": "./dist/dps/montar.js"
+    },
     "./sefin": {
       "types": "./dist/sefin/index.d.ts",
       "default": "./dist/sefin/index.js"

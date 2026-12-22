@@ -81,7 +81,7 @@ packages/
     xml/           # writer canônico + reader mínimo (só o que a SEFIN devolve)
     sign/          # XMLDSig enveloped, RSA-SHA256, C14N
     schema/        # validadores GERADOS a partir dos XSDs oficiais (build time)
-    dps/           # tipos e builders v1.01 e v1.02
+    dps/           # tipos v1.01 e v1.02 e o montador de DPS 1.02 (nfse-lite/montar, 22/12/2026)
     regras/        # regras versionadas por vigência (IBS/CBS, obrigatoriedades)
     transport/     # node:https com mTLS, gzip+base64, retry, timeouts
     sefin/  adn/   # clientes por API

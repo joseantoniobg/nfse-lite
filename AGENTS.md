@@ -6,7 +6,7 @@ SDK em TypeScript para a NFS-e Nacional (SEFIN Nacional e ADN). O diferencial é
 
 1. **Zero dependências de runtime.** `packages/core` e `packages/mock` só importam caminhos relativos e módulos `node:`. Nada de node-forge, xml-crypto, axios, fast-xml-parser etc. Dependência de desenvolvimento só com motivo forte. O `scripts/gates.ts` confere isso.
 2. **Node ≥ 22, ESM, TypeScript estrito** com `erasableSyntaxOnly`: sem `enum`, `namespace` ou parameter properties. Os imports usam a extensão `.ts`, e o build reescreve para `.js`.
-3. **Orçamento de tamanho:** caminho de emissão ≤ 50 KB gzip e JS de runtime ≤ 150 KB (`scripts/gates.ts`). Código de uso raro fica atrás de `import()` dinâmico, como o RC2 e cada leiaute.
+3. **Orçamento de tamanho:** caminho de emissão ≤ 50 KB gzip e JS de runtime ≤ 200 KB (`scripts/gates.ts`; era 150 KB até 22/12/2026, quando entrou o montador de DPS). Código de uso raro fica atrás de `import()` dinâmico, como o RC2 e cada leiaute.
 4. **Desempenho é afirmação medida.** Nada de "mais rápido" sem número do benchmark reproduzível.
 5. **XML canônico na escrita.** O writer emite direto em C14N 1.0 inclusiva (escapes de `xml/writer.ts`, atributos ordenados), então assinar é só hash e `crypto.sign`, sem DOM. Qualquer XML que entra num digest precisa sair por esse caminho. Na leitura (conferir a assinatura da SEFIN), `xml/c14n.ts` lê e canonicaliza. Ele recusa o que não entende, em vez de interpretar pela metade.
 6. **Código gerado:** `packages/core/src/schema/generated/` sai de `pnpm codegen` a partir de `spec/xsd/`. Não se edita à mão. Correções aos XSDs oficiais ficam só em `tools/xsd-codegen/quirks.ts`, com o motivo.

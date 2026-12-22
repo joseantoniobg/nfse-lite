@@ -1,10 +1,12 @@
 // Spike da S0: monta uma DPS v1.02 mínima, assina com o assinador nativo e,
 // com --enviar, manda para a PRODUÇÃO RESTRITA (homologação, sem efeito fiscal).
 //
-//   node scripts/spike-emitir.ts [--enviar [--ciclo] [--substituir]] [--alg sha1|sha256] [--nacional] [--com-indop] [--sem-ibscbs]
+//   node scripts/spike-emitir.ts [--enviar [--ciclo] [--substituir]] [--alg sha1|sha256] [--nacional] [--com-indop] [--sem-ibscbs] [--montar]
 //
 // --substituir: depois de emitir, emite uma substituta (grupo subst), confere o
 // evento e105102 na original, reenvia a substituta e tenta substituir de novo.
+// --montar: monta a mesma DPS pelo montarDps, confere campo a campo contra a
+// montada à mão (imprime só os caminhos que divergirem) e envia a do montador.
 // --ciclo: depois de emitir, reenvia a mesma DPS (recuperação idempotente),
 // consulta DPS e NFS-e, cancela a nota e consulta o evento.
 //
@@ -17,6 +19,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { carregarCertificado } from '../packages/core/src/cert/index.ts';
 import { gerarDps, gerarPedidoEvento, idDps, type V102 } from '../packages/core/src/dps/index.ts';
+import { montarDps } from '../packages/core/src/dps/montar.ts';
 import { criarClienteSefin, ErroSefin } from '../packages/core/src/sefin/index.ts';
 import { explicarErros } from '../packages/core/src/erros/index.ts';
 import type { AlgoritmoAssinatura } from '../packages/core/src/sign/xmldsig.ts';
@@ -115,6 +118,57 @@ const infDPS: V102.TCInfDPS = {
         { cIndOp: process.argv.includes('--com-indop') ? '100302' : undefined, valores: { trib: { CST: '410', cClassTrib: '410004' } } }
       : { cIndOp: '100301', valores: { trib: { CST: '000', cClassTrib: '000001' } } },
 };
+
+if (process.argv.includes('--montar')) {
+  const t = infDPS.toma!;
+  const montada = montarDps({
+    ambiente: 'producaoRestrita',
+    prestador: { cnpj, im: env.NFSE_PREST_IM, municipio, opSimpNac },
+    tomador: exportacao
+      ? { nif: '123456789', nome: t.xNome, endereco: { pais: 'US', codigoPostal: '10001', cidade: 'New York', estado: 'NY', logradouro: 'Test Street', numero: '1', bairro: 'NI' } }
+      : {
+          cnpj: obrigatorio('NFSE_SPIKE_TOMADOR'),
+          nome: t.xNome,
+          endereco: {
+            municipio: obrigatorio('NFSE_SPIKE_TOMADOR_MUNICIPIO'),
+            cep: obrigatorio('NFSE_SPIKE_TOMADOR_CEP'),
+            logradouro: obrigatorio('NFSE_SPIKE_TOMADOR_LGR'),
+            numero: env.NFSE_SPIKE_TOMADOR_NRO ?? 'S/N',
+            complemento: env.NFSE_SPIKE_TOMADOR_CPL,
+            bairro: obrigatorio('NFSE_SPIKE_TOMADOR_BAIRRO'),
+          },
+        },
+    serie,
+    numero,
+    servico: {
+      cTribNac: infDPS.serv.cServ.cTribNac,
+      cNBS: infDPS.serv.cServ.cNBS,
+      descricao: infDPS.serv.cServ.xDescServ,
+      municipioPrestacao: infDPS.serv.locPrest.cLocPrestacao,
+      comExt: infDPS.serv.comExt,
+    },
+    valores: {
+      servico: '5.00',
+      issqn: { tributacao: exportacao ? '3' : '1', paisResultado: exportacao ? 'US' : undefined },
+      totalTributos: infDPS.valores.trib!.totTrib,
+    },
+    ibscbs: infDPS.IBSCBS,
+    emissao: agora,
+    versaoAplicativo: infDPS.verAplic,
+  });
+  // Compara sem imprimir valores (podem ser dados reais do .env.local).
+  const plano = (o: unknown, pre = ''): Map<string, string> =>
+    new Map(
+      o && typeof o === 'object'
+        ? Object.entries(o).flatMap(([k, v]) => (v === undefined ? [] : [...plano(v, `${pre}${pre ? '.' : ''}${k}`)]))
+        : [[pre, JSON.stringify(o)]],
+    );
+  const [a, b] = [plano(infDPS), plano(montada)];
+  const divergem = [...new Set([...a.keys(), ...b.keys()])].filter((k) => a.get(k) !== b.get(k));
+  console.log({ montar: divergem.length ? { divergem } : 'igual à montada à mão' });
+  if (divergem.length) process.exit(1);
+  Object.assign(infDPS, montada);
+}
 
 const t0 = performance.now();
 const xml = await gerarDps('1.02', infDPS, { certificado: cert, algoritmo: alg });

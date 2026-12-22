@@ -11,13 +11,24 @@ SDK em TypeScript para a **NFS-e Nacional** (SEFIN Nacional e ADN), com **zero d
 ```ts
 import { carregarCertificado } from 'nfse-lite/cert';
 import { gerarDps } from 'nfse-lite/dps';
+import { montarDps } from 'nfse-lite/montar';
 import { criarClienteSefin, ErroSefin } from 'nfse-lite/sefin';
 import { explicarErros } from 'nfse-lite/erros';
 
 const certificado = await carregarCertificado({ arquivo: 'empresa.pfx', senha });
 const sefin = criarClienteSefin({ certificado, ambiente: 'producaoRestrita' });
+// Id, datas, regime e valores derivados; recusa já aqui o que a SEFIN recusaria (ex.: grupo IBS/CBS faltando).
+const infDPS = montarDps({
+  ambiente: 'producaoRestrita',
+  prestador: { cnpj: '12.345.678/0001-95', municipio: '3550308', opSimpNac: '3' },
+  tomador: { cnpj: '11.222.333/0001-81', nome: 'Cliente Ltda' },
+  serie: 900,
+  numero: 7,
+  servico: { cTribNac: '01.01.01', cNBS: '1.1502.20.00', descricao: 'Desenvolvimento de software sob encomenda.' },
+  valores: { servico: '1500.00' },
+});
 try {
-  // Valida contra o leiaute oficial, monta, assina e envia. Não duplica nota se a resposta se perder.
+  // Valida contra o leiaute oficial, assina e envia. Não duplica nota se a resposta se perder.
   const nota = await sefin.emitir(await gerarDps('1.02', infDPS, { certificado }));
   console.log(nota.chaveAcesso);
 } catch (e) {
@@ -32,6 +43,7 @@ try {
 |---|---|---|
 | `nfse-lite/cert` | Lê o certificado A1 (.pfx), inclusive os legados com RC2 | [s0-spike](docs/s0-spike.md) |
 | `nfse-lite/dps` | Tipos e validação gerados dos XSDs oficiais (1.01 e 1.02), assinatura XMLDSig | [leiaute](docs/leiaute.md) |
+| `nfse-lite/montar` | Monta a DPS 1.02 de dados de negócio: Id, datas, regime, valores, e confere o grupo IBS/CBS pelas regras | [montar](docs/montar.md) |
 | `nfse-lite/sefin` | Emissão idempotente, substituição, consultas, cancelamento e eventos | [sefin](docs/sefin.md) |
 | `nfse-lite/adn` | Distribuição por NSU, eventos de uma NFS-e e parâmetros municipais (alíquotas, convênio, retenções) | [adn](docs/adn.md) |
 | `nfse-lite/erros` | Catálogo dos 616 códigos de erro, gerado das planilhas oficiais e do Swagger do ADN | [erros](docs/erros.md) |
