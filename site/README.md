@@ -4,7 +4,7 @@ Astro Starlight, servido por um Worker do Cloudflare em **https://nfse.jabg.com.
 
 ## Fonte única
 
-As páginas de referência são cópias de `docs/*.md` e dos READMEs dos pacotes, feitas por `scripts/sincronizar.mjs` a cada `dev` e `build`. Edite o original, nunca a cópia, que fica fora do git. O mapa de quais arquivos entram e em que rota está no próprio script. O `docs/plano.md` e o `docs/s0-spike.md` são internos: não entram nem ganham link a partir do site.
+As páginas de referência são cópias de `docs/*.md` e dos READMEs dos pacotes, feitas por `scripts/sincronizar.mjs` a cada `dev` e `build`. Edite o original, nunca a cópia, que fica fora do git. O mapa de quais arquivos entram e em que rota está no próprio script. O `docs/plano.md` é interno: não entra nem ganha link a partir do site.
 
 Escritas aqui, só a home (`src/content/docs/index.mdx`) e os guias (`src/content/docs/guias/`). Os blocos `ts` dos guias compilam contra o SDK no `pnpm verificar` (`scripts/exemplos.ts`, na raiz).
 

@@ -42,7 +42,7 @@ function obrigatorio(nome: string): string {
 }
 const exportacao = !process.argv.includes('--nacional');
 const algIdx = process.argv.indexOf('--alg');
-const alg = (algIdx >= 0 ? process.argv[algIdx + 1] : 'sha1') as AlgoritmoAssinatura;
+const alg = (algIdx >= 0 ? process.argv[algIdx + 1] : 'sha256') as AlgoritmoAssinatura;
 
 const cert = await carregarCertificado({ arquivo: env.NFSE_CERT_ARQUIVO!, senha: env.NFSE_CERT_SENHA ?? '' });
 const cnpj = cert.cnpj!;

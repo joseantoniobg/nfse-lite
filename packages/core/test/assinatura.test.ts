@@ -129,7 +129,7 @@ test('evento consultado chega com dupla codificação UTF-8, como na SEFIN real:
   assert.match(nova.evento!.eventoXml, /<xDesc>Cancelamento de NFS-e por Substituição<\/xDesc>/);
   assert.equal(consertarCodificacao('SubstituiÃ§Ã£o'), 'Substituição');
   // Texto genuíno em Latin-1 ou já certo não muda.
-  for (const s of ['Município', 'Substituição', 'só ASCII', 'Jaraguá — MG']) assert.equal(consertarCodificacao(s), s);
+  for (const s of ['Município', 'Substituição', 'só ASCII', 'Jaraguá — SC']) assert.equal(consertarCodificacao(s), s);
 });
 
 test('ADN: documento com assinatura que não confere derruba o lote, com o NSU', async () => {

@@ -4,7 +4,7 @@ SDK em TypeScript para a **NFS-e Nacional** (SEFIN Nacional e ADN), com **zero d
 
 > 🚧 Em construção. A meta é a versão 1.0 até 01/03/2027. Veja o [plano](docs/plano.md).
 >
-> Marco de 21/12/2026: primeira NFS-e v1.02 autorizada na produção restrita, montada, assinada e enviada sem nenhuma dependência ([detalhes](docs/s0-spike.md)).
+> Marco de 21/12/2026: primeira NFS-e v1.02 autorizada na produção restrita, montada, assinada e enviada sem nenhuma dependência ([detalhes](docs/bastidores.md)).
 
 ## Uso
 
@@ -41,7 +41,7 @@ try {
 
 | Módulo | O que faz | Documentação |
 |---|---|---|
-| `nfse-lite/cert` | Lê o certificado A1 (.pfx), inclusive os legados com RC2 | [s0-spike](docs/s0-spike.md) |
+| `nfse-lite/cert` | Lê o certificado A1 (.pfx), inclusive os legados com RC2 | [bastidores](docs/bastidores.md) |
 | `nfse-lite/dps` | Tipos e validação gerados dos XSDs oficiais (1.01 e 1.02), assinatura XMLDSig | [leiaute](docs/leiaute.md) |
 | `nfse-lite/montar` | Monta a DPS 1.02 de dados de negócio: Id, datas, regime, valores, e confere o grupo IBS/CBS pelas regras | [montar](docs/montar.md) |
 | `nfse-lite/sefin` | Emissão idempotente, substituição, consultas, cancelamento e eventos | [sefin](docs/sefin.md) |
@@ -83,7 +83,7 @@ No RSS absoluto a diferença é 2,1×, porque os ~105 MB do piso entram na conta
 
 Nesta rodada a máquina estava mais lenta que na de 21/12: a referência caiu de 2.949 para 1.434 emissões por segundo, e os concorrentes também caíram. As razões contra a mediana valem dentro de cada rodada. A rodada anterior está em [`resultados/2026-12-21-node24.json`](packages/bench/resultados/2026-12-21-node24.json).
 
-Primeira medição, só da leitura do certificado A1, contra o node-forge ([detalhes](docs/s0-spike.md)):
+Primeira medição, só da leitura do certificado A1, contra o node-forge ([detalhes](docs/bastidores.md)):
 
 | | nfse-lite | node-forge |
 |---|---|---|
@@ -91,7 +91,7 @@ Primeira medição, só da leitura do certificado A1, contra o node-forge ([deta
 | Memória a mais após 200 leituras | ~11 MB | ~74 MB |
 | Tamanho em disco | 60 KB | 1,8 MB |
 
-Com um e-CNPJ real emitido em 2026, que usa RC2-40 e que o Node sozinho não consegue abrir: 1,73 ms contra 3,97 ms, e 6,5 MB contra 39,7 MB de memória a mais.
+Com um e-CNPJ de verdade no formato legado (RC2-40), que o Node sozinho não consegue abrir: 1,73 ms contra 3,97 ms, e 6,5 MB contra 39,7 MB de memória a mais.
 
 ## Desenvolvimento
 

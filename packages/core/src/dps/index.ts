@@ -43,7 +43,10 @@ export function leiaute(versao: VersaoLeiaute): Promise<SchemaDef> {
 
 export interface OpcoesAssinatura {
   certificado: Assinante;
-  /** Padrão: sha1, como o Emissor Nacional. A SEFIN aceita os dois. */
+  /**
+   * Padrão: sha256. A SEFIN aceita os dois; o Emissor Nacional usa sha1, que só
+   * vale por compatibilidade explícita (SHA-1 tem colisões práticas).
+   */
   algoritmo?: AlgoritmoAssinatura;
 }
 

@@ -148,7 +148,7 @@ test('valores, CPF, tomador estrangeiro sem NIF e local de prestação no exteri
     nacional({
       prestador: { cpf: '123.456.789-09', municipio: '3550308', opSimpNac: '2', fone: '(11) 3333-4444' },
       tomador: { semNif: '2', nome: 'Foreign Client', endereco: { pais: 'PT', codigoPostal: '1000-001', cidade: 'Lisboa', estado: 'Lisboa', logradouro: 'Rua Augusta', numero: '1', bairro: 'Baixa' } },
-      servico: { cTribNac: '010101', descricao: 'Tradução', paisPrestacao: 'PT' },
+      servico: { cTribNac: '010101', descricao: 'Análise de sistemas', paisPrestacao: 'PT' },
       valores: { servico: 0.1 + 0.2, descontoCondicionado: '5', issqn: { aliquota: 2 } },
     }),
   );

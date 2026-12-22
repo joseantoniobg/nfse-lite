@@ -35,6 +35,8 @@ No RSS absoluto a diferença é 2,1×, porque os ~105 MB do piso entram na conta
 
 Nesta rodada a máquina estava mais lenta que na de 21/12: a referência caiu de 2.949 para 1.434 emissões por segundo, e os concorrentes também caíram. As razões contra a mediana valem dentro de cada rodada. A rodada anterior está em [`resultados/2026-12-21-node24.json`](resultados/2026-12-21-node24.json).
 
+Esta rodada assinou com RSA-SHA1, o padrão da época. Depois dela, o padrão do nfse-lite passou a ser RSA-SHA256. Numa rodada parcial, só do nfse-lite, com 5 rodadas e 1.000 emissões, o resultado ficou dentro do ruído: 2.737 DPS/s com SHA-256 contra 2.727 com SHA-1. A próxima rodada completa já mede com SHA-256.
+
 ## Como rodar
 
 ```sh

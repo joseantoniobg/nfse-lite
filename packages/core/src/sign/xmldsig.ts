@@ -54,7 +54,7 @@ function idOf(element: string): { name: string; id: string } {
  * `<Signature>` como irmã seguinte, no namespace padrão (sem prefixo `ds:`,
  * que a SEFIN rejeita com E1228).
  */
-export function assinarDocumento(doc: DocumentoAssinavel, quem: Assinante, algoritmo: AlgoritmoAssinatura = 'sha1'): string {
+export function assinarDocumento(doc: DocumentoAssinavel, quem: Assinante, algoritmo: AlgoritmoAssinatura = 'sha256'): string {
   const alg = Object.hasOwn(ALGORITHMS, algoritmo) ? ALGORITHMS[algoritmo] : undefined;
   if (!alg) throw new RangeError(`algoritmo de assinatura desconhecido: ${String(algoritmo)} (use sha1 ou sha256)`);
   const { name, id } = idOf(doc.elemento);

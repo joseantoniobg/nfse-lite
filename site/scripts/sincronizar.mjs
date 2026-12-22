@@ -19,11 +19,12 @@ const PAGINAS = {
   'docs/regras.md': 'referencia/regras',
   'docs/erros.md': 'referencia/erros',
   'docs/leiaute.md': 'referencia/leiaute',
+  'docs/bastidores.md': 'bastidores',
   'packages/mock/README.md': 'ferramentas/simulador',
   'packages/bench/README.md': 'benchmark',
 };
-// Nunca publicados nem linkados: o plano é interno, e o spike é o diário da S0.
-const INTERNOS = ['docs/plano.md', 'docs/s0-spike.md'];
+// Nunca publicado nem linkado: o plano é interno.
+const INTERNOS = ['docs/plano.md'];
 // Títulos curtos para o menu (o H1 do arquivo continua como título da página).
 const MENU = {
   'referencia/montar': 'Montador de DPS',
@@ -34,11 +35,13 @@ const MENU = {
   'referencia/leiaute': 'Leiaute e validação',
   'ferramentas/simulador': 'Simulador da SEFIN',
   benchmark: 'Benchmark',
+  bastidores: 'Bastidores: A1 e a 1ª NFS-e',
 };
 
-const geradas = new Set(Object.values(PAGINAS).map((r) => r.split('/')[0]));
-for (const d of geradas) if (d !== 'benchmark') rmSync(join(destino, d), { recursive: true, force: true });
-rmSync(join(destino, 'benchmark.md'), { force: true });
+// Limpa o que foi gerado antes: a pasta das rotas com "/", o arquivo das rotas de topo.
+for (const rota of Object.values(PAGINAS)) {
+  rmSync(join(destino, rota.includes('/') ? rota.split('/')[0] : `${rota}.md`), { recursive: true, force: true });
+}
 
 rmSync(imagens, { recursive: true, force: true });
 

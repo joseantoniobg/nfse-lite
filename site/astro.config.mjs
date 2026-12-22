@@ -28,6 +28,7 @@ export default defineConfig({
           ],
         },
         { label: 'Ferramentas', items: [{ slug: 'ferramentas/simulador' }, { slug: 'benchmark' }] },
+        { label: 'Bastidores', items: [{ slug: 'bastidores' }] },
       ],
     }),
   ],

@@ -65,6 +65,15 @@ test('a assinatura confere: digest do elemento canônico e RSA sobre o SignedInf
   }
 });
 
+test('o padrão é RSA-SHA256; SHA-1 só quando pedido', async () => {
+  const cert = await assinante();
+  const doc = () => ({ raiz: 'DPS', namespace: NS, atributos: { versao: '1.02' }, elemento: infDps() });
+  const padrao = assinarDocumento(doc(), cert);
+  assert.match(padrao, /xmldsig-more#rsa-sha256/);
+  assert.match(padrao, /xmlenc#sha256/);
+  assert.match(assinarDocumento(doc(), cert, 'sha1'), /xmldsig#rsa-sha1/);
+});
+
 test('recusa algoritmo desconhecido', async () => {
   const cert = await assinante();
   assert.throws(
