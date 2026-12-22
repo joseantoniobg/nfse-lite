@@ -97,10 +97,10 @@ criarClienteSefin({ certificado, ambiente: 'producaoRestrita', assinatura: false
 Com `assinatura: { revogacao: true }`, o cliente também confere se algum certificado da cadeia (o da SEFIN e o das AC intermediárias) foi revogado, nos endereços que o próprio certificado indica:
 
 - **LCR primeiro, OCSP de reserva.** A LCR é uma só por AC, então o cache serve a todos os certificados dela. Em 22/12/2026, as três LCR da cadeia da SEFIN somavam cerca de 13 KB, e o OCSP do SERPRO respondia `unauthorized` a qualquer pedido, inclusive do OpenSSL.
-- **Conferida de verdade:** a assinatura da LCR ou da resposta OCSP tem de ser da AC que emitiu o certificado, ou de um respondedor que ela autorizou (`OCSPSigning`). O pedido OCSP leva um nonce, e a resposta tem de devolvê-lo quando o traz. Fica de fora o que essa cadeia não usa: LCR delta, LCR indireta e pontos de distribuição parciais. LCR com extensão crítica desconhecida é recusada.
+- **Conferida de verdade:** a assinatura da LCR ou da resposta OCSP tem de ser da AC que emitiu o certificado, ou de um respondedor que ela autorizou (`OCSPSigning`). O pedido OCSP leva um nonce. Resposta que traz nonce tem de trazer o do pedido. Resposta sem nonce (a de quem pré-assina) só vale com até 24 horas, contra repetição. A busca não segue redirecionamento. Fica de fora o que essa cadeia não usa: LCR delta, LCR indireta e pontos de distribuição parciais. LCR com extensão crítica desconhecida é recusada.
 - **Cache** até a próxima atualização declarada (`nextUpdate`), no máximo 24 horas. Falha não fica no cache.
 - **Falha fechada:** sem uma resposta válida de nenhuma fonte, ou com o certificado revogado antes da data avaliada (a mesma da validade: agora ou o `dhProc`), a conferência falha com `ErroAssinatura`. Ligar a revogação faz cada emissão depender também do repositório do SERPRO.
-- **Sob demanda:** o código (5,8 KB gzip) só é carregado quando a opção está ligada e fica fora do orçamento do caminho de emissão.
+- **Sob demanda:** o código (cerca de 6 KB gzip) só é carregado quando a opção está ligada e fica fora do orçamento do caminho de emissão.
 
 ```ts
 criarClienteSefin({ certificado, ambiente: 'producao', assinatura: { revogacao: true } });

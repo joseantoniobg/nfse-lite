@@ -69,6 +69,8 @@ const FOLGA_MS = 5 * 60_000;
 /** Por quanto tempo uma resposta vale no cache, no máximo (e sem `nextUpdate`). */
 const CACHE_MAX_MS = 24 * 3600_000;
 const CACHE_SEM_PROXIMA_MS = 3600_000;
+/** Idade máxima de uma resposta OCSP que não devolve o nonce do pedido (contra repetição). */
+const JANELA_SEM_NONCE_MS = 24 * 3600_000;
 const LIMITE_OCSP = 1024 * 1024;
 const LIMITE_LCR = 64 * 1024 * 1024;
 
@@ -236,6 +238,10 @@ function lerOcsp(bytes: Uint8Array, id: IdOcsp, emissor: X509Certificate, nonce:
   }
   assinaturaConfere(dados, basica[1], basica[2], signatario!, 'resposta OCSP');
 
+  // Com nonce, tem de ser o do pedido. Sem (respondedores que pré-assinam, a
+  // maioria, não o devolvem), a resposta pode ser repetida por quem está no
+  // caminho: só vale se for recente (JANELA_SEM_NONCE_MS), e o cache não passa disso.
+  let comNonce = false;
   if (exts) {
     for (const e of der.seq(der.children(exts)[0], 'extensões')) {
       const [eid, ...resto] = der.seq(e, 'extensão');
@@ -249,6 +255,7 @@ function lerOcsp(bytes: Uint8Array, id: IdOcsp, emissor: X509Certificate, nonce:
         /* bytes crus */
       }
       if (!iguais(devolvido, nonce)) falha('o nonce da resposta OCSP não é o do pedido');
+      comNonce = true;
     }
   }
 
@@ -263,7 +270,8 @@ function lerOcsp(bytes: Uint8Array, id: IdOcsp, emissor: X509Certificate, nonce:
     if (desde > agora + FOLGA_MS) falha('resposta OCSP com data no futuro');
     if (proxima !== undefined && agora > proxima + FOLGA_MS) falha('resposta OCSP vencida');
     if (proxima === undefined && agora - desde > CACHE_MAX_MS) falha('resposta OCSP antiga demais');
-    const ate = Math.min(proxima ?? agora + CACHE_SEM_PROXIMA_MS, agora + CACHE_MAX_MS);
+    if (!comNonce && agora - desde > JANELA_SEM_NONCE_MS) falha('resposta OCSP sem nonce e antiga demais (thisUpdate há mais de 24 h)');
+    const ate = Math.min(proxima ?? agora + CACHE_SEM_PROXIMA_MS, agora + CACHE_MAX_MS, comNonce ? Infinity : desde + JANELA_SEM_NONCE_MS);
     if (!situacao) return falha('resposta OCSP sem situação');
     if (situacao.tag === 0x80) return { revogadoEm: null, ate };
     if (situacao.tag === 0xa1) return { revogadoEm: data(der.children(situacao)[0], 'revocationTime'), ate };
@@ -333,15 +341,19 @@ async function lerLimitado(r: Response, limite: number): Promise<Uint8Array> {
   return Buffer.concat(partes);
 }
 
-function buscarPadrao(timeoutMs: number): BuscarRevogacao {
+/** O `fetch` padrão (exportado para os testes; não faz parte da API). */
+export function buscarPadrao(timeoutMs: number): BuscarRevogacao {
   return async (url, pedido) => {
     const r = await fetch(url, {
       method: pedido ? 'POST' : 'GET',
       ...(pedido ? { body: new Uint8Array(pedido.corpo), headers: { 'content-type': pedido.tipo, accept: 'application/ocsp-response' } } : {}),
       signal: AbortSignal.timeout(timeoutMs),
+      // Redirecionamento é recusado: num endereço http, quem está no caminho
+      // poderia mandar a consulta a um serviço interno. Os repositórios do
+      // SERPRO e do ITI respondem direto (22/12/2026); para outro caso, `buscar`.
+      redirect: 'error',
     });
     if (!r.ok) falha(`HTTP ${r.status}`);
-    if (!http(r.url || url)) falha('redirecionado para fora de http/https');
     return lerLimitado(r, pedido ? LIMITE_OCSP : LIMITE_LCR);
   };
 }
@@ -376,7 +388,8 @@ export function criarRevogacao(op: OpcoesRevogacao = {}): ConferirRevogacao {
 
   /** A LCR do endereço, do cache enquanto vale; vencida ou com erro, busca de novo. */
   async function obterLcr(url: string, emissor: Certificado): Promise<Lcr> {
-    const chave = `${url}\n${hex(emissor.titularDn)}`;
+    // A LCR guardada foi conferida com a chave desta AC: a chave entra na identidade.
+    const chave = `${url}\n${hex(emissor.titularDn)}\n${hex(sha1(emissor.chave))}`;
     const guardada = lcrs.get(chave);
     if (guardada) {
       try {
@@ -428,7 +441,8 @@ export function criarRevogacao(op: OpcoesRevogacao = {}): ConferirRevogacao {
     for (let k = 0; k < lidos.length - 1; k++) {
       const c = lidos[k]!;
       const emissor = lidos[k + 1]!;
-      const chave = `${hex(c.emissorDn)}\n${serialHex(c.serial)}`;
+      // Emissor pela chave pública, não só pelo DN: duas AC com o mesmo nome não se misturam.
+      const chave = `${hex(sha1(emissor.chave))}\n${hex(c.emissorDn)}\n${serialHex(c.serial)}`;
       let p = situacoes.get(chave);
       const vencida = (s: Situacao) => s.ate < Date.now();
       try {

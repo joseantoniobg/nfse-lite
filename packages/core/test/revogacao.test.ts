@@ -1,6 +1,8 @@
 import { before, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { X509Certificate } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,7 +10,7 @@ import { join } from 'node:path';
 import { carregarCertificado } from '../src/cert/index.ts';
 import { gerarDps } from '../src/dps/index.ts';
 import { criarClienteSefin, ErroAssinatura } from '../src/sefin/index.ts';
-import { criarRevogacao, type BuscarRevogacao, type OpcoesRevogacao } from '../src/sign/revogacao.ts';
+import { buscarPadrao, criarRevogacao, type BuscarRevogacao, type OpcoesRevogacao } from '../src/sign/revogacao.ts';
 import { AssinaturaInvalida } from '../src/sign/verificar.ts';
 import { dpsExportacao } from './exemplos.ts';
 import { iniciarSimulador } from './simulador-sefin.ts';
@@ -170,5 +172,48 @@ test('cliente SEFIN com revogacao ligada: certificado sem endereço de OCSP nem 
   } finally {
     cliente.fechar();
     await sim.fechar();
+  }
+});
+
+test('cache separa AC com o mesmo nome e chaves diferentes (o mesmo número de série nas duas)', async () => {
+  const gemea = crt('gemea');
+  const gemeo = crt('gemeo');
+  assert.equal(gemea.subject, inter.subject);
+  assert.equal(gemeo.serialNumber, bom.serialNumber);
+  const r = rede({ 'http://lcr.teste/gemea.crl': () => ler('gemea.crl') });
+  const rev = criarRevogacao({ buscar: r.buscar });
+  await rev([bom, inter, raiz], agora());
+  await assert.rejects(rev([gemeo, gemea, raiz], agora()), recusa(/certificado revogado.*gemeo/));
+});
+
+test('resposta OCSP sem nonce: vale se recente; com mais de 24 h, é recusada', async () => {
+  const semNonce = () => rede({ 'http://ocsp.teste/inter': () => ler('ocsp-bom.der') });
+  await conferir([bom, inter, raiz], semNonce(), { fontes: ['ocsp', 'lcr'] });
+  mock.timers.enable({ apis: ['Date'], now: Date.now() + 25 * 3600_000 });
+  try {
+    await assert.rejects(conferir([bom, inter, raiz], semNonce(), { fontes: ['ocsp'] }), recusa(/sem nonce e antiga demais/));
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('busca padrão: devolve o corpo, recusa redirecionamento, HTTP de erro e corpo grande demais', async () => {
+  const srv = createServer((req, res) => {
+    if (req.url === '/ok') return res.end(Buffer.from([1, 2, 3]));
+    if (req.url === '/redireciona') return res.writeHead(302, { location: '/ok' }).end();
+    if (req.url === '/grande') return res.writeHead(200, { 'content-length': String(65 * 1024 * 1024) }).end();
+    res.writeHead(500).end();
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  const buscar = buscarPadrao(2000);
+  try {
+    assert.deepEqual([...(await buscar(`${base}/ok`))], [1, 2, 3]);
+    await assert.rejects(buscar(`${base}/redireciona`));
+    await assert.rejects(buscar(`${base}/erro`), /HTTP 500/);
+    await assert.rejects(buscar(`${base}/grande`), /grande demais/);
+  } finally {
+    srv.closeAllConnections();
+    await new Promise((r) => srv.close(r));
   }
 });

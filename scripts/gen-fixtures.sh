@@ -131,6 +131,10 @@ basicConstraints = critical,CA:FALSE
 keyUsage = critical,digitalSignature
 authorityInfoAccess = OCSP;URI:http://ocsp.teste/inter
 crlDistributionPoints = URI:http://lcr.teste/inter.crl
+[folha-gemea]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature
+crlDistributionPoints = URI:http://lcr.teste/gemea.crl
 [respondedor]
 basicConstraints = critical,CA:FALSE
 keyUsage = critical,digitalSignature
@@ -158,7 +162,17 @@ CNF
   $OPENSSL x509 -req -in desconhecido.csr -CA inter.crt -CAkey inter.key -set_serial 0x7777 -days 3650 \
     -extfile ca.cnf -extensions folha -out desconhecido.crt 2>/dev/null
   rm -f desconhecido.csr
-  for c in raiz inter; do $OPENSSL crl -in "$c.crl.pem" -outform DER -out "$c.crl"; rm "$c.crl.pem"; done
+  # AC gêmea: mesmo DN da intermediária, outra chave; a folha dela tem o mesmo
+  # número de série da "bom" e está revogada (o cache não pode confundir as duas).
+  cp index.txt index-inter.txt && cp serial serial-inter
+  novo
+  emitir gemea "AC INTERMEDIARIA DE TESTE" raiz inter
+  novo
+  emitir gemeo gemeo.nfse.gov.br gemea folha-gemea
+  $OPENSSL ca -config ca.cnf -cert gemea.crt -keyfile gemea.key -revoke gemeo.crt -crl_reason keyCompromise 2>/dev/null
+  $OPENSSL ca -gencrl -config ca.cnf -cert gemea.crt -keyfile gemea.key -out gemea.crl.pem 2>/dev/null
+  mv index-inter.txt index.txt && rm -f index.txt.attr serial-inter
+  for c in raiz inter gemea; do $OPENSSL crl -in "$c.crl.pem" -outform DER -out "$c.crl"; rm "$c.crl.pem"; done
   for c in bom revogado desconhecido; do
     $OPENSSL ocsp -issuer inter.crt -cert "$c.crt" -no_nonce -reqout "req-$c.der" 2>/dev/null
     $OPENSSL ocsp -index index.txt -CA inter.crt -rsigner respondedor.crt -rkey respondedor.key -reqin "req-$c.der" \
