@@ -13,6 +13,7 @@ SDK em TypeScript para a NFS-e Nacional (SEFIN Nacional e ADN). O diferencial é
 7. **Comportamento real da SEFIN vence a documentação.** Quando a API real difere do Swagger ou do manual (caixa de campos, `idDps` com o Id da NFS-e, `/dps/{42 dígitos}`, gzip em base64 duplo na consulta de evento; no ADN, `cnpjConsulta` obrigatório na distribuição e código de serviço `01.01.01.000` na parametrização), o código trata os dois formatos, comenta a diferença e o simulador (`packages/mock`, SEFIN e ADN, usado nos testes) imita o real. O mock não importa o SDK.
 8. **Erros:** `ErroValidacao` (leiaute, antes de assinar), `ErroSefin` (a SEFIN respondeu e recusou; repetir não adianta) e `ErroComunicacao` (sem resposta utilizável; `enviado` diz se pode ter sido processado). `ErroAssinatura` é uma `ErroComunicacao`: a resposta chegou, mas a assinatura da SEFIN não confere. A emissão nunca pode duplicar nota nem devolver nota de outra DPS.
 9. **Textos ao usuário, nomes de domínio e documentação em pt-BR**, com acentos.
+10. **Regras de calendário são dados versionados** (`packages/core/src/regras/`). Cada versão cita a norma, a data de publicação e o link do texto oficial (PDF do CGIBS, DOU, gov.br/nfse). Fonte secundária (blog, notícia) não vira dado. Calendário novo é uma versão nova da regra, sem apagar a anterior.
 
 ## Dados e segredos
 

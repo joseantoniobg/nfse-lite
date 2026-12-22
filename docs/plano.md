@@ -82,7 +82,7 @@ packages/
     sign/          # XMLDSig enveloped, RSA-SHA256, C14N
     schema/        # validadores GERADOS a partir dos XSDs oficiais (build time)
     dps/           # tipos e builders v1.01 e v1.02
-    rules/         # regras versionadas por vigência (IBS/CBS, obrigatoriedades)
+    regras/        # regras versionadas por vigência (IBS/CBS, obrigatoriedades)
     transport/     # node:https com mTLS, gzip+base64, retry, timeouts
     sefin/  adn/   # clientes por API
     errors/        # catálogo de rejeições
@@ -128,26 +128,25 @@ Plano:
 
 ## 7. Reforma tributária: o que o SDK precisa saber
 
-### Calendário (fontes secundárias, conferir no texto oficial)
+### Calendário (conferido nos textos oficiais em 22/12/2026)
 
-Obrigatoriedade do grupo IBS/CBS na NFS-e, segundo o Ato Conjunto RFB/CGIBS nº 7/2026, que alterou o nº 4/2026:
+Obrigatoriedade do grupo IBS/CBS na NFS-e, pelo Ato Conjunto RFB/CGIBS nº 4/2026 (art. 1º, III e § 1º) com a redação do nº 7/2026:
 
-| Data | Quem |
-|---|---|
-| 01/10/2026 | Serviços em geral do regime normal (já em vigor) |
-| 01/01/2027 | Locação de móveis e imóveis, condomínios, bens imateriais fora da LC 116, demais casos |
-| **01/03/2027** | Plataformas digitais (LC 214, art. 22) e subitens **1.03, 1.05, 1.09** (hospedagem, licenciamento de software, streaming) e **16.01** da LC 116 |
-| Simples Nacional | Escalonamento parecido; as fontes divergem nas condições (opção pelo regime regular, "Simples híbrido") |
+| Data | Regime normal | Simples Nacional |
+|---|---|---|
+| 01/10/2026 | Serviços da LC 116 fora das alíneas a, b e c (alínea d) | — |
+| 01/01/2027 | Bens imateriais (99.02), condomínio (99.05), locações (99.03 e 99.04) e demais fornecimentos (alíneas e a h) | Alíneas d a h |
+| 01/03/2027 | Plataformas digitais (LC 214, art. 22) e subitens 1.03, 1.05, 1.09 e 16.01 da LC 116 (alíneas a, b e c) | Alíneas a, b e c |
 
-Em paralelo: em 19/12/2026 o governo propôs ao STF adiar o **início da cobrança** de CBS e IBS de 01/01 para **01/03/2027**. Sem aprovação do STF, a cobrança começa em 01/01/2027.
+A tabela completa, as fontes e o comportamento real da SEFIN (E0855) estão em [`docs/regras.md`](regras.md). O Ato nº 4 original tinha 01/12/2026 nas alíneas a a c e e a h, e 01/01/2027 para o Simples em tudo.
 
-Fontes: [Fenacon](https://fenacon.org.br/reforma-tributaria/ato-conjunto-rfb-cgibs-no-7-2026-atualiza-o-cronograma-de-obrigatoriedade-de-emissao-da-nfs-e-para-ibs-e-cbs/), [Tecnospeed](https://blog.tecnospeed.com.br/prazos-ibs-e-cbs-na-nfse/), [Omie](https://www.omie.com.br/blog/nfs-e-nota-tecnica-008-v1-03-ibs-cbs/), [Gazeta do Povo](https://www.gazetadopovo.com.br/economia/governo-propoe-adiar-reforma-tributaria-marco-2027/), [Migalhas](https://www.migalhas.com.br/quentes/470952/governo-propoe-adiar-cobranca-de-novos-tributos-para-marco-de-2027).
+Em 21/12/2026 o STF (ministro Toffoli, *ad referendum*, ADI 8.053) adiou para **01/03/2027 o início da cobrança** de CBS e IBS; o Plenário ainda vai julgar, depois do destaque do ministro Dino. O acordo não muda as datas de emissão.
 
 ### Como o SDK trata isso
 
-- **Regras como dados versionados**: `rules/ibscbs.obrigatoriedade` v1 (Ato 4), v2 (Ato 7) e v3 (se o STF aprovar o adiamento). Cada regra tem vigência, fonte e link. O mesmo padrão do `simples.fator_r` do Codinova Global.
-- `client.regras.exigeIBSCBS({ competencia, regime, subitemLC116, plataformaDigital })` responde **qual regra decidiu e por quê**.
-- **O leiaute vem da data**: o SDK escolhe o endpoint v1.01 ou v1.02 pela competência e pela regra vigente, com opção de forçar.
+- ~~Regras como dados versionados~~ **entregue em 22/12/2026** em `nfse-lite/regras`: `ibscbs.obrigatoriedade` v1 (Ato 4) e v2 (Ato 7), cada uma com norma, publicação e link. A v3 prevista para o adiamento no STF não foi necessária, porque o adiamento é da cobrança.
+- `exigeIBSCBS({ competencia, cTribNac, opSimpNac, plataformaDigital })` responde **qual hipótese decidiu e por quê**, e se a SEFIN recusa a DPS sem o grupo (E0855).
+- **O leiaute vem da data:** não foi feito. Na produção restrita, a 1.02 aceita a DPS sem o grupo quando ele não é exigido (testado com o Simples), então não há por que trocar de endpoint pela data. Fica a 1.02 como padrão, com opção de forçar a 1.01.
 - Mudou o calendário? Sai uma versão *minor* só com dados novos, sem mudança de API.
 
 ## 8. Simulador da SEFIN/ADN (`@nfse-lite/mock`)
@@ -212,7 +211,7 @@ O ponto de decisão é o fim da S0. Se o spike falhar em ler o .pfx ou em ter a 
 ## 13. Próximos passos depois da aprovação
 
 1. Baixar Anexo I, Anexo II, os XSDs e a NT 009 da página de produção restrita e conferir a seção 5.
-2. Ler o texto oficial do Ato Conjunto nº 7/2026 e fechar a tabela da seção 7.
+2. ~~Ler o texto oficial do Ato Conjunto nº 7/2026 e fechar a tabela da seção 7.~~ Feito em 22/12/2026 (Atos nº 4 e nº 7 nos PDFs do CGIBS).
 3. Rodar o spike da S0.
 
 ### Anotado na revisão do Codex (S1 e S2, clientes SEFIN e ADN)

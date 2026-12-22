@@ -1,7 +1,7 @@
 // Spike da S0: monta uma DPS v1.02 mínima, assina com o assinador nativo e,
 // com --enviar, manda para a PRODUÇÃO RESTRITA (homologação, sem efeito fiscal).
 //
-//   node scripts/spike-emitir.ts [--enviar [--ciclo] [--substituir]] [--alg sha1|sha256] [--nacional] [--com-indop]
+//   node scripts/spike-emitir.ts [--enviar [--ciclo] [--substituir]] [--alg sha1|sha256] [--nacional] [--com-indop] [--sem-ibscbs]
 //
 // --substituir: depois de emitir, emite uma substituta (grupo subst), confere o
 // evento e105102 na original, reenvia a substituta e tenta substituir de novo.
@@ -74,6 +74,7 @@ const tomador: V102.TCInfoPessoa = exportacao
       },
     };
 
+const opSimpNac = (env.NFSE_PREST_OPSIMPNAC ?? '3') as V102.TSOpSimpNac;
 const infDPS: V102.TCInfDPS = {
   Id: id,
   tpAmb: '2',
@@ -85,7 +86,7 @@ const infDPS: V102.TCInfDPS = {
   tpEmit: '1',
   finNFSe: '0',
   cLocEmi: municipio,
-  prest: { CNPJ: cnpj, IM: env.NFSE_PREST_IM, regTrib: { opSimpNac: (env.NFSE_PREST_OPSIMPNAC ?? '3') as V102.TSOpSimpNac, regApTribSN: '1', regEspTrib: '0' } },
+  prest: { CNPJ: cnpj, IM: env.NFSE_PREST_IM, regTrib: { opSimpNac, regApTribSN: opSimpNac === '3' ? '1' : undefined, regEspTrib: '0' } },
   toma: tomador,
   indDest: '0',
   serv: {
@@ -104,13 +105,15 @@ const infDPS: V102.TCInfDPS = {
     vServPrest: { vServ: '5.00' },
     trib: {
       tribMun: { tribISSQN: exportacao ? '3' : '1', cPaisResult: exportacao ? 'US' : undefined, tpRetISSQN: '1' },
-      totTrib: { pTotTribSN: '2.00' },
+      totTrib: opSimpNac === '3' ? { pTotTribSN: '2.00' } : { indTotTrib: '0' },
     },
   },
-  IBSCBS: exportacao
-    ? // Imunidade na exportação. cIndOp só com --com-indop (a NT 009 o dispensa para CST 410).
-      { cIndOp: process.argv.includes('--com-indop') ? '100302' : undefined, valores: { trib: { CST: '410', cClassTrib: '410004' } } }
-    : { cIndOp: '100301', valores: { trib: { CST: '000', cClassTrib: '000001' } } },
+  IBSCBS: process.argv.includes('--sem-ibscbs')
+    ? undefined // para conferir a E0855 (grupo obrigatório desde a competência 01/10/2026)
+    : exportacao
+      ? // Imunidade na exportação. cIndOp só com --com-indop (a NT 009 o dispensa para CST 410).
+        { cIndOp: process.argv.includes('--com-indop') ? '100302' : undefined, valores: { trib: { CST: '410', cClassTrib: '410004' } } }
+      : { cIndOp: '100301', valores: { trib: { CST: '000', cClassTrib: '000001' } } },
 };
 
 const t0 = performance.now();

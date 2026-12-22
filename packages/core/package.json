@@ -28,6 +28,10 @@
     "./erros": {
       "types": "./dist/erros/index.d.ts",
       "default": "./dist/erros/index.js"
+    },
+    "./regras": {
+      "types": "./dist/regras/index.d.ts",
+      "default": "./dist/regras/index.js"
     }
   },
   "files": [
