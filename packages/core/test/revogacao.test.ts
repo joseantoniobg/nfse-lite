@@ -201,7 +201,13 @@ test('busca padrão: devolve o corpo, recusa redirecionamento, HTTP de erro e co
   const srv = createServer((req, res) => {
     if (req.url === '/ok') return res.end(Buffer.from([1, 2, 3]));
     if (req.url === '/redireciona') return res.writeHead(302, { location: '/ok' }).end();
-    if (req.url === '/grande') return res.writeHead(200, { 'content-length': String(65 * 1024 * 1024) }).end();
+    if (req.url === '/grande') return res.writeHead(200, { 'content-length': String(5 * 1024 * 1024) }).end();
+    if (req.url === '/fluxo') {
+      res.writeHead(200);
+      const bloco = Buffer.alloc(1024 * 1024);
+      for (let i = 0; i < 5; i++) res.write(bloco);
+      return res.end();
+    }
     res.writeHead(500).end();
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
@@ -212,6 +218,8 @@ test('busca padrão: devolve o corpo, recusa redirecionamento, HTTP de erro e co
     await assert.rejects(buscar(`${base}/redireciona`));
     await assert.rejects(buscar(`${base}/erro`), /HTTP 500/);
     await assert.rejects(buscar(`${base}/grande`), /grande demais/);
+    // Sem content-length, o limite vale na leitura.
+    await assert.rejects(buscar(`${base}/fluxo`), /grande demais/);
   } finally {
     srv.closeAllConnections();
     await new Promise((r) => srv.close(r));

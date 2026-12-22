@@ -72,7 +72,12 @@ const CACHE_SEM_PROXIMA_MS = 3600_000;
 /** Idade máxima de uma resposta OCSP que não devolve o nonce do pedido (contra repetição). */
 const JANELA_SEM_NONCE_MS = 24 * 3600_000;
 const LIMITE_OCSP = 1024 * 1024;
-const LIMITE_LCR = 64 * 1024 * 1024;
+/**
+ * A LCR da AC da SEFIN tinha 11 KB em 22/12/2026. Consultas simultâneas ao
+ * mesmo endereço compartilham uma busca só (cache de promessas), então o pico
+ * de memória é este limite por ponto de distribuição.
+ */
+const LIMITE_LCR = 4 * 1024 * 1024;
 
 class Falha extends Error {}
 const falha = (motivo: string): never => {
