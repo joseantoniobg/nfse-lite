@@ -371,7 +371,13 @@ function conferirAssinatura(inf: Elemento, sig: Elemento): void {
   }
   if (cert.publicKey.asymmetricKeyType !== 'rsa') invalido('a chave do certificado não é RSA');
   const valor = base64(texto(um(dsig(sig, 'SignatureValue'), 'SignatureValue')));
-  if (!verify(algAssinatura, Buffer.from(canonicalizar(si, canon), 'utf8'), cert.publicKey, valor)) invalido('o SignatureValue não confere com o certificado');
+  let confere = false;
+  try {
+    confere = verify(algAssinatura, Buffer.from(canonicalizar(si, canon), 'utf8'), cert.publicKey, valor);
+  } catch {
+    // Chave incompatível com o algoritmo ou assinatura malformada: é assinatura inválida, não erro do mock.
+  }
+  if (!confere) invalido('o SignatureValue não confere com o certificado');
 }
 
 export interface ErroAssinatura {

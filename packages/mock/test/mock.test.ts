@@ -81,6 +81,24 @@ test('emite, consulta e cancela com qualquer certificado de cliente; sem certifi
   }
 });
 
+test('pedido de evento: Id no padrão do XSD, com a chave e o tipo do pedido', async () => {
+  const mock = await iniciarMock();
+  try {
+    const chave: string = (await chamar(mock.url, mock.ca, 'POST', '/nfse', { dpsXmlGZipB64: gz(assinado('DPS', 'infDPS', ID, '<x></x>')) })).json.chaveAcesso;
+    const pedido = (id: string) => ({ pedidoRegistroEventoXmlGZipB64: gz(assinado('pedRegEvento', 'infPedReg', id, '<e101101><xDesc>Cancelamento</xDesc></e101101>')) });
+    const outraChave = chave.slice(0, -1) + (chave.endsWith('0') ? '1' : '0');
+    for (const id of ['x', `PRE${outraChave}101101`, `PRE${chave}105102`]) {
+      const r = await chamar(mock.url, mock.ca, 'POST', `/nfse/${chave}/eventos`, pedido(id));
+      assert.equal(r.json.erro?.Codigo, 'E1235', id);
+    }
+    const sem = await chamar(mock.url, mock.ca, 'POST', `/nfse/${chave}/eventos`, { pedidoRegistroEventoXmlGZipB64: gz(`<pedRegEvento xmlns="http://www.sped.fazenda.gov.br/nfse"><infPedReg Id="PRE${chave}101101"><e101101></e101101></infPedReg></pedRegEvento>`) });
+    assert.equal(sem.json.erro?.Codigo, 'E0717');
+    assert.equal((await chamar(mock.url, mock.ca, 'POST', `/nfse/${chave}/eventos`, pedido(`PRE${chave}101101`))).status, 201);
+  } finally {
+    await mock.fechar();
+  }
+});
+
 test('com a conferência, o Id é o do infDPS assinado, não o de um comentário antes dele', async () => {
   const mock = await iniciarMock();
   try {

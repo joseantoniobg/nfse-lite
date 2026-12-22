@@ -125,6 +125,8 @@ export interface Mock {
   fechar(): Promise<void>;
 }
 
+const ID_PEDIDO = /^PRE(?:[0-9]{56}|[0-9]{9}[0-9A-Z]{14}[0-9]{22}[0-9A-Z]{4}[0-9]{7})$/;
+
 function chaveFalsa(idDps: string, n: number): string {
   // 50 posições, no formato do leiaute: município (7), ambiente gerador (1),
   // tipo de inscrição (1), inscrição (14), número (13), AAMM (4), código (9) e DV (1).
@@ -461,6 +463,9 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
       const tipo = conferido ? ('Codigo' in conferido ? undefined : conferido.tipoEvento) : /<e(\d{6})>/.exec(ped)?.[1];
       const k = `${p[1]}/${tipo}/1`;
       if (conferido && 'Codigo' in conferido) r = { status: 400, corpo: { ...base(), erro: conferido } };
+      // TSIdPedRegEvt (1.01: só dígitos; 1.02: CNPJ alfanumérico), com a chave e o tipo deste pedido.
+      else if (conferido && (!ID_PEDIDO.test(conferido.id) || conferido.id.slice(3, 53) !== p[1] || conferido.id.slice(53, 59) !== tipo))
+        r = { status: 400, corpo: { ...base(), erro: { Codigo: 'E1235', Descricao: 'Falha no schema XML', Complemento: `Id do pedido ${conferido.id} fora do padrão ou de outra chave ou tipo` } } };
       else if (!notas.has(p[1]!)) r = { status: 400, corpo: { ...base(), erro: { codigo: 'E0840', descricao: 'NFS-e inexistente' } } };
       else if (eventos.has(k) || (tipo === '101101' && cancelada(p[1]!)))
         r = { status: 400, corpo: { ...base(), erro: { Codigo: 'E0840', Descricao: 'Evento já registrado' } } };
