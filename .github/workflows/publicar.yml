@@ -90,5 +90,6 @@ jobs:
             echo "$NOME@$VERSAO já está publicado; nada a fazer." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          npm stage publish "pacotes/$ARQUIVO-$VERSAO.tgz" --provenance --access public --tag "$TAG"
+          # O "./" é necessário: sem ele, o npm lê "pacotes/x.tgz" como o repositório GitHub pacotes/x.
+          npm stage publish "./pacotes/$ARQUIVO-$VERSAO.tgz" --provenance --access public --tag "$TAG"
           echo "$NOME@$VERSAO preparado na tag $TAG. Aprove com: npm stage list $NOME, depois npm stage approve <id>." >> "$GITHUB_STEP_SUMMARY"
