@@ -1,0 +1,11 @@
+# As actions ficam fixadas por SHA nos workflows; o Dependabot abre o PR
+# quando sai versão nova, com o SHA e o comentário da versão atualizados.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
