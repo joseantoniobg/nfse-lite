@@ -22,7 +22,7 @@
     "url": "git+https://github.com/joseantoniobg/nfse-lite.git",
     "directory": "packages/mock"
   },
-  "author": "José Antônio Belquior Gomes (https://www.jabg.com.br)",
+  "author": "José Antônio Belquior Gomes <email@dojose.com.br> (https://www.jabg.com.br)",
   "license": "MIT",
   "type": "module",
   "engines": {
