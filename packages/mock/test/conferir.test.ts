@@ -153,6 +153,8 @@ test('C14N do mock igual à do xmllint (documento inteiro, com comentários)', {
     `<r xml:lang="pt"><a xml:space="preserve">  </a><![CDATA[<&>]]></r>`,
     `<r>\r\n linhas\r fim<e></e><e/></r>`,
     `<r xmlns="urn:a"><a xmlns="urn:a"><b xmlns=""/></a></r>`,
+    // U+10000 vem antes de U+FF61 em UTF-16, e depois por ponto de código (a ordem da C14N).
+    `<r xmlns:\u{10000}="urn:a" xmlns:\uFF61="urn:b" \u{10000}:x="1" \uFF61:y="2"/>`,
   ];
   casos.forEach((xml, i) => {
     const f = join(dir, `${i}.xml`);

@@ -245,7 +245,8 @@ function ler(xml: string, op: { semComentarios?: boolean } = {}): Elemento {
 const escTexto = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\r/g, '&#xD;');
 const escAtributo = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;').replace(/\t/g, '&#x9;').replace(/\n/g, '&#xA;').replace(/\r/g, '&#xD;');
-const compara = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+// Ordem por ponto de código (a dos bytes UTF-8, como no libxml2), não a do UTF-16 do JS.
+const compara = (a: string, b: string) => (a === b ? 0 : Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8')));
 
 interface Modo {
   exclusiva: boolean;
