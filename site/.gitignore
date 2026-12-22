@@ -1,0 +1,8 @@
+node_modules
+dist
+.astro
+.wrangler
+# Geradas de docs/ por scripts/sincronizar.mjs
+src/content/docs/referencia
+src/content/docs/ferramentas
+src/content/docs/benchmark.md

@@ -1,0 +1,23 @@
+// Worker do site de documentação. Serve o dist/ do Astro como assets estáticos.
+// Endereço canônico: nfse.jabg.com.br. O nfse.codinova.com.br responde com 301
+// para ele (src/worker.js), para o buscador não ver conteúdo duplicado.
+// Publicar é `npm run deploy`, feito à mão: nenhum workflow publica o site.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nfse-lite-docs",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "nfse.jabg.com.br", "custom_domain": true },
+    { "pattern": "nfse.codinova.com.br", "custom_domain": true }
+  ],
+  "vars": { "HOST_CANONICO": "nfse.jabg.com.br" },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "404-page"
+  }
+}

@@ -27,3 +27,22 @@ jobs:
       - run: pnpm fixtures
       - run: pnpm test
       - run: pnpm gates
+      - name: exemplos do guia compilam contra o SDK
+        run: pnpm exemplos
+  site:
+    # Só compila e confere o site de documentação; publicar é manual (site/README.md).
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm test
+      - run: npm run conferir-deploy

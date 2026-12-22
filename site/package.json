@@ -1,0 +1,22 @@
+{
+  "name": "nfse-lite-site",
+  "private": true,
+  "type": "module",
+  "description": "Site de documentação do nfse-lite (Astro Starlight), servido por um Worker do Cloudflare.",
+  "scripts": {
+    "sincronizar": "node scripts/sincronizar.mjs",
+    "dev": "npm run sincronizar && astro dev",
+    "build": "npm run sincronizar && astro build && node scripts/conferir-links.mjs",
+    "preview": "astro preview",
+    "conferir-deploy": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.4",
+    "astro": "^7.5.3"
+  },
+  "devDependencies": {
+    "wrangler": "^4.151.1"
+  }
+}

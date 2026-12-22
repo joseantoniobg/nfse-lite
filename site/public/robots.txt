@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://nfse.jabg.com.br/sitemap-index.xml

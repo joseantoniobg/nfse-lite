@@ -89,8 +89,10 @@ Falha vira `ErroAssinatura`, uma subclasse de `ErroComunicacao`, com o `motivo`.
 criarClienteSefin({ certificado, ambiente: 'producao' }); // padrão: ICP-Brasil
 criarClienteSefin({ certificado, ambiente: 'producao', assinatura: { intermediarias: [novaAcPem] } }); // a SEFIN trocou de AC
 criarClienteSefin({ certificado, ambiente: 'producaoRestrita', url: mock.url, ca: mock.ca, assinatura: { raizes: [mock.ca] } }); // simulador
-criarClienteSefin({ certificado, ambiente: 'producao', assinatura: false }); // desligada: a origem vem só do TLS
+criarClienteSefin({ certificado, ambiente: 'producaoRestrita', assinatura: false }); // desligada: só em teste controlado
 ```
+
+Com `assinatura: false`, o cliente não confere nada: uma nota ou evento falso que chegue por um TLS comprometido, ou por uma `url`/`ca` mal configurada, é aceito. Não desligue em produção.
 
 As AC embutidas vencem em 2029. Na produção restrita, as assinaturas reais de 22 NFS-e e 11 eventos conferem (`test/assinatura.test.ts`, que roda localmente sobre o `spike-out/`).
 

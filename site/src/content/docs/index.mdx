@@ -1,0 +1,37 @@
+---
+title: nfse-lite
+description: SDK em TypeScript para a NFS-e Nacional (SEFIN e ADN), sem dependências em runtime e pronto para o IBS/CBS.
+template: splash
+hero:
+  tagline: SDK em TypeScript para a NFS-e Nacional (SEFIN e ADN). Zero dependências em runtime, pegada medida em benchmark público e regras do IBS/CBS com a norma de cada data.
+  actions:
+    - text: Começar
+      link: /guias/comecando/
+      icon: right-arrow
+    - text: Ver o benchmark
+      link: /benchmark/
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+<CardGrid>
+  <Card title="Só o que vem no Node" icon="seti:typescript">
+    Certificado A1 (inclusive os antigos com RC2), XMLDSig, C14N, mTLS e gzip com `node:crypto`, `node:https` e `node:zlib`. Nada de node-forge, xml-crypto ou libxml em WASM.
+  </Card>
+  <Card title="Medido, não prometido" icon="rocket">
+    No [benchmark](/benchmark/) de 22/12/2026, contra a mediana dos outros SDKs de NFS-e Nacional para Node: 0,5 MB instalado contra 32,8 MB, 7,5 MB de memória acima do piso do Node contra 133 MB, e 4,4× mais emissões por segundo.
+  </Card>
+  <Card title="Reforma tributária" icon="document">
+    Leiaute 1.02 (NT 009) com o grupo IBS/CBS e [regras versionadas](/referencia/regras/) que dizem quando o grupo é obrigatório, por qual alínea e com base em qual Ato Conjunto.
+  </Card>
+  <Card title="Emissão que não duplica nota" icon="approve-check">
+    Se a resposta se perder, o cliente consulta a DPS antes de reenviar. A assinatura da SEFIN em cada nota e evento é conferida até a raiz ICP-Brasil.
+  </Card>
+  <Card title="Erros em português" icon="information">
+    Os mais de 600 códigos de rejeição da SEFIN e do ADN, gerados das planilhas oficiais, com a regra e o campo envolvido. O [montador de DPS](/referencia/montar/) recusa antes de enviar o que a SEFIN recusaria.
+  </Card>
+  <Card title="Simulador incluso" icon="laptop">
+    Um [simulador da SEFIN e do ADN](/ferramentas/simulador/) com mTLS e assinatura real, para testes e CI sem certificado de verdade.
+  </Card>
+</CardGrid>

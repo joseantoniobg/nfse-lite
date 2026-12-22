@@ -106,6 +106,8 @@ Antes de cada PR, a mudança passa pela revisão do Codex (`.claude/skills/revis
 
 Certificados reais nunca entram no repositório. Para testes locais com um A1 de verdade, use `.env.local` (veja `.env.local.example`).
 
+O site de documentação fica em [`site/`](site/README.md) e copia as páginas de `docs/`.
+
 ## Licença
 
 [MIT](LICENSE)

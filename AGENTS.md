@@ -22,6 +22,10 @@ SDK em TypeScript para a NFS-e Nacional (SEFIN Nacional e ADN). O diferencial é
 - `spike-out/` (XMLs reais da produção restrita) é gitignored.
 - Testes E2E contra a produção restrita rodam só localmente (`scripts/spike-emitir.ts`), nunca no CI.
 
+## Site de documentação
+
+`site/` (Astro Starlight, Worker do Cloudflare, https://nfse.jabg.com.br). As páginas de referência são copiadas de `docs/` e dos READMEs dos pacotes: a fonte é sempre o original. `docs/plano.md` e `docs/s0-spike.md` não vão para o site. Publicar (`npm run deploy` em `site/`) é ação externa: só com o OK do usuário, e nunca pelo CI.
+
 ## Verificação
 
 ```bash
