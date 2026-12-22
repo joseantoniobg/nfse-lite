@@ -81,6 +81,20 @@ test('emite, consulta e cancela com qualquer certificado de cliente; sem certifi
   }
 });
 
+test('com a conferência, tag dentro de CDATA é texto: não vira substituição', async () => {
+  const mock = await iniciarMock();
+  try {
+    const subst = `<subst><chSubstda>${'1'.repeat(50)}</chSubstda><cMotivo>01</cMotivo></subst>`;
+    // Forma canônica: o CDATA vira texto escapado (é isso que a assinatura cobre).
+    const canonico = `<infDPS xmlns="http://www.sped.fazenda.gov.br/nfse" Id="${ID}"><xOutInf>${subst.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</xOutInf></infDPS>`;
+    const dps = assinado('DPS', 'infDPS', ID, '', { canonico, xmlInf: `<infDPS Id="${ID}"><xOutInf><![CDATA[${subst}]]></xOutInf></infDPS>` });
+    const r = await chamar(mock.url, mock.ca, 'POST', '/nfse', { dpsXmlGZipB64: gz(dps) });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+  } finally {
+    await mock.fechar();
+  }
+});
+
 test('pedido de evento: Id no padrão do XSD, com a chave e o tipo do pedido', async () => {
   const mock = await iniciarMock();
   try {

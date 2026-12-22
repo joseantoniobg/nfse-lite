@@ -255,14 +255,16 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
 
   const cancelada = (chave: string) => eventos.has(`${chave}/101101/1`) || eventos.has(`${chave}/105102/1`);
 
-  function processarDps(dps: string): { status: number; corpo?: unknown } {
+  function processarDps(entrada: string): { status: number; corpo?: unknown } {
     // Sem a conferência: busca no texto (prefixo de namespace e aspas simples são XML válido).
-    const achado = /<(?:[\w.-]+:)?infDPS\b[^>]*?\sId=(["'])(DPS\d{42})\1/.exec(dps)?.[2];
-    const conferida = conferirAssinatura ? conferir(dps, 'DPS', 'infDPS') : undefined;
+    const achado = /<(?:[\w.-]+:)?infDPS\b[^>]*?\sId=(["'])(DPS\d{42})\1/.exec(entrada)?.[2];
+    const conferida = conferirAssinatura ? conferir(entrada, 'DPS', 'infDPS') : undefined;
     if (conferida && 'Codigo' in conferida) return { status: 400, corpo: { ...base(), ...(achado ? { idDPS: achado } : {}), erros: [conferida] } };
     // Com a conferência, o Id é o do infDPS assinado.
     const idDps = conferida ? (/^DPS\d{42}$/.test(conferida.id) ? conferida.id : undefined) : achado;
     if (!idDps) return { status: 400, corpo: { ...base(), erros: [{ Codigo: 'E1235', Descricao: 'Falha no schema XML' }] } };
+    // Com a conferência, o resto lê a forma canônica do que foi conferido (CDATA vira texto escapado).
+    const dps = conferida ? conferida.texto : entrada;
     if (porDps.has(idDps)) {
       return {
         status: 400,
@@ -470,7 +472,7 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
       else if (eventos.has(k) || (tipo === '101101' && cancelada(p[1]!)))
         r = { status: 400, corpo: { ...base(), erro: { Codigo: 'E0840', Descricao: 'Evento já registrado' } } };
       else {
-        const xml = montarEvento(p[1]!, tipo ?? '000000', ped);
+        const xml = montarEvento(p[1]!, tipo ?? '000000', conferido && !('Codigo' in conferido) ? conferido.texto : ped);
         eventos.set(k, xml);
         distribuir(p[1]!, 'EVENTO', xml, tipo === '101101' ? 'CANCELAMENTO' : `E${tipo}`);
         r = { status: 201, corpo: { ...base(), eventoXmlGZipB64: compactar(saida(sim.adulterarEvento ? assinarEvento(sim.adulterarEvento(xml)) : xml)) } };

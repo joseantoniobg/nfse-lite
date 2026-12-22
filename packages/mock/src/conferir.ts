@@ -395,6 +395,12 @@ export interface Conferido {
   id: string;
   /** No pedido de evento, o tipo (o filho e101101, e105102... do infPedReg), sem o "e". */
   tipoEvento?: string;
+  /**
+   * O documento conferido em forma canônica (C14N inclusiva, sem comentários):
+   * o que o servidor processa e embute, para que nenhuma busca no texto ache
+   * tags dentro de CDATA ou fora do que foi lido.
+   */
+  texto: string;
 }
 
 /**
@@ -430,12 +436,13 @@ export function conferir(xml: string, raiz: 'DPS' | 'pedRegEvento', inf: 'infDPS
     if (r.filhos.some((f) => f.tipo === 'texto' && /[^ \t\n]/.test(f.valor))) invalido(`texto solto na raiz ${raiz}`);
     const el = filhos[0]!;
     conferirAssinatura(el, um(sigs, 'Signature'));
-    if (raiz === 'DPS') return { id: attr(el, 'Id')! };
+    const texto = canonicalizar(r, { exclusiva: false, comentarios: false, inclusivos: new Set() });
+    if (raiz === 'DPS') return { id: attr(el, 'Id')!, texto };
     // Exatamente um evento, da lista fechada do XSD (spec/xsd, iguais na 1.01 e na 1.02).
     const eventos = elementos(el).filter((f) => /^e\d{6}$/.test(f.local));
     const tipo = eventos.length === 1 && eventos[0]!.uri === NFSE && TIPOS_EVENTO.has(eventos[0]!.local.slice(1)) ? eventos[0]!.local.slice(1) : undefined;
     if (!tipo) return { Codigo: 'E1235', Descricao: 'Falha no schema XML', Complemento: `o infPedReg deve ter um evento do leiaute (${eventos.map((e) => e.local).join(', ') || 'nenhum'})` };
-    return { id: attr(el, 'Id')!, tipoEvento: tipo };
+    return { id: attr(el, 'Id')!, tipoEvento: tipo, texto };
   } catch (e) {
     if (!(e instanceof XmlInvalido)) throw e;
     return { Codigo: 'E0714', Descricao: 'Arquivo enviado com erro na assinatura.', Complemento: e.message };

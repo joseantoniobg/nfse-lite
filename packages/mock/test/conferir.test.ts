@@ -19,7 +19,8 @@ const temXmllint = spawnSync('xmllint', ['--version']).status === 0;
 
 test('DPS assinada confere; sem assinatura é E0717; conteúdo, digest ou valor alterados são E0714', () => {
   const ok = assinado('DPS', 'infDPS', ID, '<a>1</a>');
-  assert.deepEqual(conferir(ok, 'DPS', 'infDPS'), { id: ID });
+  const r = conferir(ok, 'DPS', 'infDPS');
+  assert.ok(!('Codigo' in r) && r.id === ID && r.texto.startsWith(`<DPS xmlns="${NFSE}" versao="1.02"><infDPS Id="${ID}"><a>1</a></infDPS><Signature`));
   assert.equal(codigo(conferir(`<DPS xmlns="${NFSE}"><infDPS Id="${ID}"><a>1</a></infDPS></DPS>`, 'DPS', 'infDPS')), 'E0717');
   const alterado = ok.replace('<a>1</a>', '<a>2</a>');
   assert.match(complemento(conferir(alterado, 'DPS', 'infDPS')) ?? '', /DigestValue/);
@@ -94,7 +95,8 @@ test('nomes e prefixos Unicode (XML 1.0) são aceitos', () => {
 
 test('pedido de evento: confere como a DPS', () => {
   const id = 'PRE' + '3'.repeat(50) + '101101';
-  assert.deepEqual(conferir(assinado('pedRegEvento', 'infPedReg', id, '<e101101></e101101>'), 'pedRegEvento', 'infPedReg'), { id, tipoEvento: '101101' });
+  const r = conferir(assinado('pedRegEvento', 'infPedReg', id, '<e101101></e101101>'), 'pedRegEvento', 'infPedReg');
+  assert.ok(!('Codigo' in r) && r.id === id && r.tipoEvento === '101101');
   for (const corpo of ['<e999999></e999999>', '', '<e101101></e101101><e105102></e105102>'])
     assert.equal(codigo(conferir(assinado('pedRegEvento', 'infPedReg', id, corpo), 'pedRegEvento', 'infPedReg')), 'E1235', corpo);
   assert.equal(codigo(conferir(`<pedRegEvento xmlns="${NFSE}"><infPedReg Id="${id}"></infPedReg></pedRegEvento>`, 'pedRegEvento', 'infPedReg')), 'E0717');
