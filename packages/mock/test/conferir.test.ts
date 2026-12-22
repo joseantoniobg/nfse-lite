@@ -30,6 +30,10 @@ test('DPS assinada confere; sem assinatura é E0717; conteúdo, digest ou valor 
   assert.equal(conferir(ok.replace(sig, '').replace('<a>1</a>', `<a>1</a>${sig}`), 'DPS', 'infDPS')?.Codigo, 'E0717');
 });
 
+test('espaço XML antes do ">" do fechamento e muitos espaços entre atributos são aceitos', () => {
+  assert.equal(canonicaDe(`<r${' '.repeat(5000)}a="1"\t\n b="2" ></r \n>`, 'r'), '<r a="1" b="2"></r>');
+});
+
 test('o XML pode vir fora da forma canônica: declaração, autofechadas, aspas simples, atributos fora de ordem, referências, CDATA e prefixos', () => {
   // Forma canônica do infDPS, escrita à mão.
   const canonico = `<infDPS xmlns="${NFSE}" Id="${ID}"><a b="1" c="x&amp;y"></a><t>&lt;1 &amp; 2&gt;</t></infDPS>`;
@@ -99,6 +103,9 @@ test('XML inválido é E1235, não exceção', () => {
     `<DPS xmlns="${NFSE}"><a b="\uFFFE"/></DPS>`,
     `<DPS xmlns="${NFSE}"><a>\uD800</a></DPS>`,
     `<DPS xmlns="${NFSE}" xmlns:p="urn:p" xmlns:q="urn:p" p:a="1" q:a="2"/>`,
+    `<DPS xmlns="${NFSE}"><a></ a></DPS>`,
+    `<DPS xmlns="${NFSE}"></DPS>\u00A0`,
+    `<DPS xmlns="${NFSE}"><a\u00A0b="1"/></DPS>`,
     `<DPS xmlns="${NFSE}"><a ${Array.from({ length: 300 }, (_, i) => `a${i}="1"`).join(' ')}/></DPS>`,
     `<DPS xmlns="${NFSE}">${'<a/>'.repeat(200_001)}</DPS>`,
     `<DPS xmlns="${NFSE}"><a ${Array.from({ length: 70 }, (_, i) => `xmlns:p${i}="urn:${i}"`).join(' ')}/></DPS>`,

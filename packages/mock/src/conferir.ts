@@ -71,7 +71,7 @@ const ESCOPO_INICIAL: ReadonlyMap<string, string> = new Map([['xml', XML_NS]]);
 
 const ENTIDADES: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 function decodificar(s: string): string {
-  return s.replace(/&([^;&\s]*);?/g, (todo, nome: string) => {
+  return s.replace(/&([^;& \t\n\r]*);?/g, (todo, nome: string) => {
     if (!todo.endsWith(';')) return invalido('& sem ;');
     if (nome in ENTIDADES) return ENTIDADES[nome]!;
     const m = /^#(?:x([0-9a-fA-F]+)|([0-9]+))$/.exec(nome);
@@ -86,6 +86,11 @@ function decodificar(s: string): string {
 const INICIO = 'A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD\\u{10000}-\\u{EFFFF}';
 const NCNAME = `[${INICIO}][${INICIO}\\-.0-9\\u00B7\\u0300-\\u036F\\u203F-\\u2040]*`;
 const NOME = new RegExp(`^${NCNAME}(?::${NCNAME})?$`, 'u');
+// Espaço no XML é só espaço, tab, CR e LF (o \s do JS pega outros); o CR já foi normalizado.
+const ESPACO = /[ \t\n]*/y;
+const NOME_TAG = /[^ \t\n/>]+/y;
+const ATRIBUTO = /([^ \t\n=/>]+)[ \t\n]*=[ \t\n]*(["'])/y;
+const PI = new RegExp(`^(${NCNAME}(?::${NCNAME})?)(?:[ \\t\\n]+([\\s\\S]*))?$`, 'u');
 function partes(nome: string): [string, string] {
   if (!NOME.test(nome)) invalido(`nome inválido: ${nome}`);
   const i = nome.indexOf(':');
@@ -101,7 +106,7 @@ function ler(xml: string): Elemento {
   let raiz: Elemento | undefined;
   let atual: Elemento | undefined;
   const pilha: Elemento[] = [];
-  const decl = /^<\?xml\s[^?]*\?>/.exec(s);
+  const decl = /^<\?xml[ \t\n][^?]*\?>/.exec(s);
   if (decl) p = decl[0].length;
   while (p < s.length) {
     if (++nos > MAX_NOS) invalido('nós demais');
@@ -110,7 +115,7 @@ function ler(xml: string): Elemento {
     if (texto) {
       if (texto.includes(']]>')) invalido(']]> fora de CDATA');
       if (atual) atual.filhos.push({ tipo: 'texto', valor: decodificar(texto) });
-      else if (texto.trim()) invalido('texto fora do elemento raiz');
+      else if (/[^ \t\n]/.test(texto)) invalido('texto fora do elemento raiz');
     }
     if (lt < 0) break;
     p = lt;
@@ -132,14 +137,15 @@ function ler(xml: string): Elemento {
     } else if (s.startsWith('<?', p)) {
       const fim = s.indexOf('?>', p + 2);
       if (fim < 0) invalido('instrução de processamento sem fim');
-      const m = /^([A-Za-z_][\w.:-]*)(?:\s+([\s\S]*))?$/.exec(s.slice(p + 2, fim));
+      const m = PI.exec(s.slice(p + 2, fim));
       if (!m || m[1]!.toLowerCase() === 'xml') invalido('instrução de processamento inválida');
       if (atual) atual.filhos.push({ tipo: 'pi', alvo: m![1]!, dados: m![2] ?? '' });
       p = fim + 2;
     } else if (s.startsWith('</', p)) {
       const fim = s.indexOf('>', p);
       if (fim < 0) invalido('tag de fechamento sem fim');
-      const nome = s.slice(p + 2, fim).trim();
+      // O nome vem logo depois de "</"; espaço, só antes do ">".
+      const nome = /^([^ \t\n>]+)[ \t\n]*$/.exec(s.slice(p + 2, fim))?.[1] ?? invalido('tag de fechamento mal formada');
       if (!atual || nome !== atual.nome) invalido(`fechamento inesperado </${nome}>`);
       pilha.pop();
       atual = pilha.at(-1);
@@ -153,18 +159,21 @@ function ler(xml: string): Elemento {
   return raiz;
 
   function abrir(s: string, inicio: number): number {
-    const m = /^[^\s/>]+/.exec(s.slice(inicio, inicio + 256));
+    NOME_TAG.lastIndex = inicio;
+    const m = NOME_TAG.exec(s);
     if (!m) return invalido('tag sem nome');
     const nome = m[0];
     let q = inicio + nome.length;
     const brutos: [string, string][] = [];
     const vistos = new Set<string>();
     for (;;) {
-      const espaco = /^\s*/.exec(s.slice(q, q + 1024))![0].length;
+      ESPACO.lastIndex = q;
+      const espaco = ESPACO.exec(s)![0].length;
       q += espaco;
       if (s.startsWith('/>', q) || s[q] === '>') break;
       if (!espaco) invalido(`atributo sem espaço antes em <${nome}>`);
-      const a = /^([^\s=/>]+)\s*=\s*(["'])/.exec(s.slice(q, q + 1024));
+      ATRIBUTO.lastIndex = q;
+      const a = ATRIBUTO.exec(s);
       if (!a) return invalido(`atributo mal formado em <${nome}>`);
       const fim = s.indexOf(a[2]!, q + a[0].length);
       if (fim < 0) invalido('valor de atributo sem fim');
@@ -297,7 +306,7 @@ const texto = (el: Elemento) =>
     .join('');
 const attr = (el: Elemento | undefined, nome: string) => el?.atributos.find((a) => a.uri === '' && a.local === nome)?.valor;
 const base64 = (s: string) => {
-  const limpo = s.replace(/\s+/g, '');
+  const limpo = s.replace(/[ \t\n\r]+/g, '');
   if (!/^[A-Za-z0-9+/]*={0,2}$/.test(limpo)) invalido('base64 inválido');
   return Buffer.from(limpo, 'base64');
 };
@@ -309,7 +318,7 @@ function modo(metodo: Elemento): Modo {
   const inclusivos = new Set<string>();
   for (const f of elementos(metodo)) {
     if (f.local !== 'InclusiveNamespaces' || f.uri !== 'http://www.w3.org/2001/10/xml-exc-c14n#' || !c.exclusiva) invalido(`elemento inesperado em ${metodo.local}: ${f.local}`);
-    for (const p of (attr(f, 'PrefixList') ?? '').split(/\s+/)) if (p) inclusivos.add(p);
+    for (const p of (attr(f, 'PrefixList') ?? '').split(/[ \t\n\r]+/)) if (p) inclusivos.add(p);
   }
   return { ...c, inclusivos };
 }
