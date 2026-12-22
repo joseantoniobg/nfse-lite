@@ -1,0 +1,366 @@
+/**
+ * Conferência da assinatura da DPS e do pedido de registro de evento, como a
+ * SEFIN faz: sem assinatura, E0717; assinatura que não confere, E0714.
+ *
+ * Implementação própria, independente da do SDK (o mock não o importa, para
+ * que um erro de um não esconda o do outro): leitor de XML e C14N 1.0,
+ * inclusiva e exclusiva, com e sem comentários. Aceita o que um cliente
+ * qualquer pode mandar (declaração XML, tags autofechadas, atributos fora de
+ * ordem, prefixos, CDATA, referências de caractere), RSA-SHA1 e RSA-SHA256.
+ * Não confere a cadeia nem o titular do certificado (E0715, E0716 e E0718):
+ * os certificados de teste não são ICP-Brasil.
+ */
+import { createHash, verify, X509Certificate } from 'node:crypto';
+
+const DSIG = 'http://www.w3.org/2000/09/xmldsig#';
+const NFSE = 'http://www.sped.fazenda.gov.br/nfse';
+const XML_NS = 'http://www.w3.org/XML/1998/namespace';
+const C14N: Record<string, { exclusiva: boolean; comentarios: boolean }> = {
+  'http://www.w3.org/TR/2001/REC-xml-c14n-20010315': { exclusiva: false, comentarios: false },
+  'http://www.w3.org/TR/2001/REC-xml-c14n-20010315#WithComments': { exclusiva: false, comentarios: true },
+  'http://www.w3.org/2001/10/xml-exc-c14n#': { exclusiva: true, comentarios: false },
+  'http://www.w3.org/2001/10/xml-exc-c14n#WithComments': { exclusiva: true, comentarios: true },
+};
+const ENVELOPED = 'http://www.w3.org/2000/09/xmldsig#enveloped-signature';
+const ASSINATURA: Record<string, string> = {
+  'http://www.w3.org/2000/09/xmldsig#rsa-sha1': 'sha1',
+  'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256': 'sha256',
+};
+const DIGEST: Record<string, string> = {
+  'http://www.w3.org/2000/09/xmldsig#sha1': 'sha1',
+  'http://www.w3.org/2001/04/xmlenc#sha256': 'sha256',
+};
+
+// ---- leitor de XML ----
+
+interface Atributo {
+  nome: string;
+  prefixo: string;
+  local: string;
+  uri: string;
+  valor: string;
+}
+interface Elemento {
+  tipo: 'el';
+  nome: string;
+  prefixo: string;
+  local: string;
+  uri: string;
+  atributos: Atributo[];
+  /** Namespaces em escopo (prefixo, '' para o padrão → URI, '' para nenhum). */
+  escopo: Map<string, string>;
+  filhos: No[];
+  pai: Elemento | undefined;
+}
+type No = Elemento | { tipo: 'texto'; valor: string } | { tipo: 'comentario'; valor: string } | { tipo: 'pi'; alvo: string; dados: string };
+
+class XmlInvalido extends Error {}
+const invalido = (m: string): never => {
+  throw new XmlInvalido(m);
+};
+
+const ENTIDADES: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
+function decodificar(s: string): string {
+  return s.replace(/&([^;&\s]*);?/g, (todo, nome: string) => {
+    if (!todo.endsWith(';')) return invalido('& sem ;');
+    if (nome in ENTIDADES) return ENTIDADES[nome]!;
+    const m = /^#(?:x([0-9a-fA-F]+)|([0-9]+))$/.exec(nome);
+    if (!m) return invalido(`entidade desconhecida &${nome};`);
+    const cp = m[1] !== undefined ? parseInt(m[1], 16) : Number(m[2]);
+    if (cp > 0x10ffff || cp === 0) return invalido('referência de caractere inválida');
+    return String.fromCodePoint(cp);
+  });
+}
+
+const NOME = /^[A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?$/;
+function partes(nome: string): [string, string] {
+  if (!NOME.test(nome)) invalido(`nome inválido: ${nome}`);
+  const i = nome.indexOf(':');
+  return i < 0 ? ['', nome] : [nome.slice(0, i), nome.slice(i + 1)];
+}
+
+function ler(xml: string): Elemento {
+  const s = xml.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  let p = 0;
+  let raiz: Elemento | undefined;
+  let atual: Elemento | undefined;
+  const pilha: Elemento[] = [];
+  const decl = /^<\?xml\s[^?]*\?>/.exec(s);
+  if (decl) p = decl[0].length;
+  while (p < s.length) {
+    const lt = s.indexOf('<', p);
+    const texto = s.slice(p, lt < 0 ? s.length : lt);
+    if (texto) {
+      if (texto.includes(']]>')) invalido(']]> fora de CDATA');
+      if (atual) atual.filhos.push({ tipo: 'texto', valor: decodificar(texto) });
+      else if (texto.trim()) invalido('texto fora do elemento raiz');
+    }
+    if (lt < 0) break;
+    p = lt;
+    if (s.startsWith('<!--', p)) {
+      const fim = s.indexOf('-->', p + 4);
+      if (fim < 0) invalido('comentário sem fim');
+      const valor = s.slice(p + 4, fim);
+      if (valor.includes('--')) invalido('-- dentro de comentário');
+      if (atual) atual.filhos.push({ tipo: 'comentario', valor });
+      p = fim + 3;
+    } else if (s.startsWith('<![CDATA[', p)) {
+      if (!atual) invalido('CDATA fora do elemento raiz');
+      const fim = s.indexOf(']]>', p + 9);
+      if (fim < 0) invalido('CDATA sem fim');
+      atual!.filhos.push({ tipo: 'texto', valor: s.slice(p + 9, fim) });
+      p = fim + 3;
+    } else if (s.startsWith('<!', p)) {
+      invalido('DOCTYPE e declarações não são aceitos');
+    } else if (s.startsWith('<?', p)) {
+      const fim = s.indexOf('?>', p + 2);
+      if (fim < 0) invalido('instrução de processamento sem fim');
+      const m = /^([A-Za-z_][\w.:-]*)(?:\s+([\s\S]*))?$/.exec(s.slice(p + 2, fim));
+      if (!m || m[1]!.toLowerCase() === 'xml') invalido('instrução de processamento inválida');
+      if (atual) atual.filhos.push({ tipo: 'pi', alvo: m![1]!, dados: m![2] ?? '' });
+      p = fim + 2;
+    } else if (s.startsWith('</', p)) {
+      const fim = s.indexOf('>', p);
+      if (fim < 0) invalido('tag de fechamento sem fim');
+      const nome = s.slice(p + 2, fim).trim();
+      if (!atual || nome !== atual.nome) invalido(`fechamento inesperado </${nome}>`);
+      pilha.pop();
+      atual = pilha.at(-1);
+      p = fim + 1;
+    } else {
+      if (raiz && !atual) invalido('mais de um elemento raiz');
+      p = abrir(s, p + 1);
+    }
+  }
+  if (!raiz || pilha.length) return invalido('documento incompleto');
+  return raiz;
+
+  function abrir(s: string, inicio: number): number {
+    const m = /^[^\s/>]+/.exec(s.slice(inicio, inicio + 256));
+    if (!m) return invalido('tag sem nome');
+    const nome = m[0];
+    let q = inicio + nome.length;
+    const brutos: [string, string][] = [];
+    for (;;) {
+      const espaco = /^\s*/.exec(s.slice(q, q + 1024))![0].length;
+      q += espaco;
+      if (s.startsWith('/>', q) || s[q] === '>') break;
+      if (!espaco) invalido(`atributo sem espaço antes em <${nome}>`);
+      const a = /^([^\s=/>]+)\s*=\s*(["'])/.exec(s.slice(q, q + 1024));
+      if (!a) return invalido(`atributo mal formado em <${nome}>`);
+      const fim = s.indexOf(a[2]!, q + a[0].length);
+      if (fim < 0) invalido('valor de atributo sem fim');
+      const bruto = s.slice(q + a[0].length, fim);
+      if (bruto.includes('<')) invalido('< em valor de atributo');
+      if (brutos.some(([n]) => n === a[1])) invalido(`atributo repetido: ${a[1]}`);
+      // Normalização de valor de atributo (XML 1.0, 3.3.3): espaço literal vira espaço; referências ficam.
+      brutos.push([a[1]!, decodificar(bruto.replace(/[\t\n]/g, ' '))]);
+      q = fim + 1;
+    }
+    const vazio = s.startsWith('/>', q);
+    const escopo = new Map(atual?.escopo ?? [['xml', XML_NS]]);
+    for (const [n, v] of brutos) {
+      if (n === 'xmlns') escopo.set('', v);
+      else if (n.startsWith('xmlns:')) {
+        if (!v) invalido('prefixo declarado com URI vazia');
+        escopo.set(n.slice(6), v);
+      }
+    }
+    const [prefixo, local] = partes(nome);
+    const uri = escopo.get(prefixo) ?? (prefixo ? invalido(`prefixo não declarado: ${prefixo}`) : '');
+    const atributos: Atributo[] = [];
+    for (const [n, v] of brutos) {
+      if (n === 'xmlns' || n.startsWith('xmlns:')) continue;
+      const [ap, al] = partes(n);
+      const auri = ap ? (escopo.get(ap) ?? invalido(`prefixo não declarado: ${ap}`)) : '';
+      if (atributos.some((x) => x.local === al && x.uri === auri)) invalido(`atributo repetido: ${n}`);
+      atributos.push({ nome: n, prefixo: ap, local: al, uri: auri, valor: v });
+    }
+    const el: Elemento = { tipo: 'el', nome, prefixo, local, uri, atributos, escopo, filhos: [], pai: atual };
+    if (atual) atual.filhos.push(el);
+    else raiz = el;
+    if (!vazio) {
+      if (pilha.length >= 100) invalido('aninhamento profundo demais');
+      pilha.push(el);
+      atual = el;
+    }
+    return q + (vazio ? 2 : 1);
+  }
+}
+
+// ---- C14N 1.0 (inclusiva e exclusiva) de uma subárvore ----
+
+const escTexto = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\r/g, '&#xD;');
+const escAtributo = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;').replace(/\t/g, '&#x9;').replace(/\n/g, '&#xA;').replace(/\r/g, '&#xD;');
+const compara = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+interface Modo {
+  exclusiva: boolean;
+  comentarios: boolean;
+  /** InclusiveNamespaces PrefixList da exclusiva ('#default' é o padrão). */
+  inclusivos: Set<string>;
+}
+
+function canonicalizar(apice: Elemento, modo: Modo, excluir?: Elemento): string {
+  let out = '';
+  const visitar = (el: Elemento, renderizados: Map<string, string>) => {
+    let candidatos: string[];
+    if (modo.exclusiva) {
+      const usados = new Set([el.prefixo, ...el.atributos.filter((a) => a.prefixo).map((a) => a.prefixo)]);
+      for (const p of modo.inclusivos) if (el.escopo.has(p === '#default' ? '' : p)) usados.add(p === '#default' ? '' : p);
+      candidatos = [...usados];
+    } else candidatos = [...el.escopo.keys(), ''];
+    const proprios = new Map(renderizados);
+    const ns: [string, string][] = [];
+    for (const p of new Set(candidatos)) {
+      if (p === 'xml') continue;
+      const uri = el.escopo.get(p) ?? '';
+      if (p === '' && uri === '') {
+        // xmlns="" só desfaz um padrão não vazio já renderizado acima.
+        if (renderizados.get('')) {
+          ns.push(['', '']);
+          proprios.set('', '');
+        }
+        continue;
+      }
+      if (renderizados.get(p) !== uri) {
+        ns.push([p, uri]);
+        proprios.set(p, uri);
+      }
+    }
+    ns.sort((a, b) => compara(a[0], b[0]));
+    let atributos = el.atributos;
+    if (!modo.exclusiva && el === apice) {
+      // Inclusiva: o ápice herda os xml:* dos ancestrais que ele não tem.
+      const herdados: Atributo[] = [];
+      for (let a = el.pai; a; a = a.pai)
+        for (const x of a.atributos) if (x.uri === XML_NS && !atributos.some((y) => y.uri === XML_NS && y.local === x.local) && !herdados.some((y) => y.local === x.local)) herdados.push(x);
+      atributos = [...atributos, ...herdados];
+    }
+    const ordenados = [...atributos].sort((a, b) => compara(a.uri, b.uri) || compara(a.local, b.local));
+    out += `<${el.nome}`;
+    for (const [p, uri] of ns) out += `${p ? ` xmlns:${p}` : ' xmlns'}="${escAtributo(uri)}"`;
+    for (const a of ordenados) out += ` ${a.nome}="${escAtributo(a.valor)}"`;
+    out += '>';
+    for (const f of el.filhos) {
+      if (f.tipo === 'el') {
+        if (f !== excluir) visitar(f, proprios);
+      } else if (f.tipo === 'texto') out += escTexto(f.valor);
+      else if (f.tipo === 'comentario') {
+        if (modo.comentarios) out += `<!--${f.valor}-->`;
+      } else out += `<?${f.alvo}${f.dados ? ' ' + f.dados : ''}?>`;
+    }
+    out += `</${el.nome}>`;
+  };
+  visitar(apice, new Map());
+  return out;
+}
+
+// ---- assinatura ----
+
+const elementos = (el: Elemento) => el.filhos.filter((f): f is Elemento => f.tipo === 'el');
+const dsig = (el: Elemento, local: string) => elementos(el).filter((f) => f.uri === DSIG && f.local === local);
+const texto = (el: Elemento) =>
+  el.filhos
+    .filter((f) => f.tipo === 'texto')
+    .map((f) => (f as { valor: string }).valor)
+    .join('');
+const attr = (el: Elemento | undefined, nome: string) => el?.atributos.find((a) => a.uri === '' && a.local === nome)?.valor;
+const base64 = (s: string) => {
+  const limpo = s.replace(/\s+/g, '');
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(limpo)) invalido('base64 inválido');
+  return Buffer.from(limpo, 'base64');
+};
+
+function modo(metodo: Elemento): Modo {
+  const alg = attr(metodo, 'Algorithm') ?? '';
+  const c = C14N[alg];
+  if (!c) return invalido(`canonicalização não suportada: ${alg}`);
+  const inclusivos = new Set<string>();
+  for (const f of elementos(metodo)) {
+    if (f.local !== 'InclusiveNamespaces' || f.uri !== 'http://www.w3.org/2001/10/xml-exc-c14n#' || !c.exclusiva) invalido(`elemento inesperado em ${metodo.local}: ${f.local}`);
+    for (const p of (attr(f, 'PrefixList') ?? '').split(/\s+/)) if (p) inclusivos.add(p);
+  }
+  return { ...c, inclusivos };
+}
+
+const um = (lista: Elemento[], oque: string): Elemento => (lista.length === 1 ? lista[0]! : invalido(`${oque}: esperado um, veio ${lista.length}`));
+
+function conferirAssinatura(inf: Elemento, sig: Elemento): void {
+  const si = um(dsig(sig, 'SignedInfo'), 'SignedInfo');
+  const canon = modo(um(dsig(si, 'CanonicalizationMethod'), 'CanonicalizationMethod'));
+  const algAssinatura = ASSINATURA[attr(um(dsig(si, 'SignatureMethod'), 'SignatureMethod'), 'Algorithm') ?? ''] ?? invalido('SignatureMethod não suportado (use RSA-SHA1 ou RSA-SHA256)');
+  const ref = um(dsig(si, 'Reference'), 'Reference');
+  const id = attr(inf, 'Id');
+  if (!id || attr(ref, 'URI') !== `#${id}`) invalido(`a Reference não aponta para o Id de ${inf.local}`);
+  let transformacao: Modo = { exclusiva: false, comentarios: false, inclusivos: new Set() };
+  let excluir: Elemento | undefined;
+  const transformacoes = dsig(ref, 'Transforms');
+  if (transformacoes.length > 1) invalido('mais de um Transforms');
+  const lista = transformacoes[0] ? dsig(transformacoes[0], 'Transform') : [];
+  lista.forEach((t, i) => {
+    const alg = attr(t, 'Algorithm') ?? '';
+    if (alg === ENVELOPED) excluir = sig;
+    else if (C14N[alg] && i === lista.length - 1) transformacao = modo(t);
+    else invalido(`transformação não suportada: ${alg}`);
+  });
+  // Referência por "#Id" (XPointer bare name): sem comentários, mesmo com WithComments.
+  transformacao = { ...transformacao, comentarios: false };
+  const algDigest = DIGEST[attr(um(dsig(ref, 'DigestMethod'), 'DigestMethod'), 'Algorithm') ?? ''] ?? invalido('DigestMethod não suportado (use SHA-1 ou SHA-256)');
+  const esperado = base64(texto(um(dsig(ref, 'DigestValue'), 'DigestValue')));
+  const digest = createHash(algDigest).update(canonicalizar(inf, transformacao, excluir), 'utf8').digest();
+  if (!digest.equals(esperado)) invalido(`o DigestValue não confere com ${inf.local}`);
+
+  const x509 = dsig(sig, 'KeyInfo').flatMap((k) => dsig(k, 'X509Data')).flatMap((d) => dsig(d, 'X509Certificate'));
+  if (!x509.length) invalido('KeyInfo sem X509Certificate');
+  let cert: X509Certificate;
+  try {
+    cert = new X509Certificate(base64(texto(x509[0]!)));
+  } catch {
+    return invalido('X509Certificate ilegível');
+  }
+  if (cert.publicKey.asymmetricKeyType !== 'rsa') invalido('a chave do certificado não é RSA');
+  const valor = base64(texto(um(dsig(sig, 'SignatureValue'), 'SignatureValue')));
+  if (!verify(algAssinatura, Buffer.from(canonicalizar(si, canon), 'utf8'), cert.publicKey, valor)) invalido('o SignatureValue não confere com o certificado');
+}
+
+export interface ErroAssinatura {
+  Codigo: 'E0714' | 'E0717' | 'E1235';
+  Descricao: string;
+  Complemento?: string;
+}
+
+/**
+ * Confere `<raiz><inf Id=...>...</inf><Signature/></raiz>` (raiz DPS ou
+ * pedRegEvento, no namespace da NFS-e). Devolve o erro, como a SEFIN, ou
+ * undefined se a assinatura confere.
+ */
+export function conferir(xml: string, raiz: 'DPS' | 'pedRegEvento', inf: 'infDPS' | 'infPedReg'): ErroAssinatura | undefined {
+  const doc = raiz === 'DPS' ? 'da DPS' : 'do Pedido de Registro de Evento';
+  let r: Elemento;
+  try {
+    r = ler(xml);
+  } catch (e) {
+    return { Codigo: 'E1235', Descricao: 'Falha no schema XML', Complemento: e instanceof XmlInvalido ? e.message : 'XML ilegível' };
+  }
+  if (r.local !== raiz || r.uri !== NFSE) return { Codigo: 'E1235', Descricao: 'Falha no schema XML', Complemento: `raiz ${r.nome}, esperada ${raiz}` };
+  const sigs = dsig(r, 'Signature');
+  if (!sigs.length) return { Codigo: 'E0717', Descricao: `A assinatura é obrigatória quando for enviado para o Web Service. É obrigatória a existência da assinatura ${doc} quando for enviado para Web Service.` };
+  try {
+    const infs = elementos(r).filter((f) => f.local === inf && f.uri === NFSE);
+    conferirAssinatura(um(infs, inf), um(sigs, 'Signature'));
+    return undefined;
+  } catch (e) {
+    if (!(e instanceof XmlInvalido)) throw e;
+    return { Codigo: 'E0714', Descricao: 'Arquivo enviado com erro na assinatura.', Complemento: e.message };
+  }
+}
+
+/** Só para os testes: a forma canônica de um elemento (pelo nome local), para comparar com o xmllint. */
+export function canonicaDe(xml: string, local: string, opcoes: { exclusiva?: boolean; comentarios?: boolean } = {}): string {
+  const procurar = (el: Elemento): Elemento | undefined => (el.local === local ? el : elementos(el).map(procurar).find(Boolean));
+  const el = procurar(ler(xml));
+  if (!el) throw new Error(`elemento ${local} ausente`);
+  return canonicalizar(el, { exclusiva: !!opcoes.exclusiva, comentarios: !!opcoes.comentarios, inclusivos: new Set() });
+}

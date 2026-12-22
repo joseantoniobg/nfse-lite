@@ -77,7 +77,10 @@ function filho(nome: string, cenario: string, extra: Record<string, unknown> = {
 
 async function subirMock(): Promise<{ url: string; ca: string; parar: () => void }> {
   const ca = join(mkdtempSync(join(tmpdir(), 'nfse-lite-bench-')), 'ca.pem');
-  const p = spawn(process.execPath, [join(raiz, 'packages', 'mock', 'src', 'cli.ts'), '--porta', '0', '--ca', ca], { stdio: ['ignore', 'pipe', 'inherit'] });
+  // Sem conferir a assinatura da DPS: o benchmark mede o cliente, e a referência
+  // node:https manda uma assinatura de mentira, do mesmo tamanho (os SDKs, conferidos
+  // à parte em 22/12/2026, assinam DPS que o mock aceita).
+  const p = spawn(process.execPath, [join(raiz, 'packages', 'mock', 'src', 'cli.ts'), '--porta', '0', '--ca', ca, '--sem-conferir-assinatura'], { stdio: ['ignore', 'pipe', 'inherit'] });
   const url = await new Promise<string>((ok, erro) => {
     let s = '';
     p.stdout.on('data', (b) => {

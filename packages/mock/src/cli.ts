@@ -2,7 +2,7 @@
 /**
  * nfse-lite-mock: sobe o simulador da SEFIN e do ADN.
  *
- *   nfse-lite-mock [--porta 8443] [--host 127.0.0.1] [--nome meu-host] [--ca nfse-lite-mock-ca.pem] [--ca-clientes ca.pem]
+ *   nfse-lite-mock [--porta 8443] [--host 127.0.0.1] [--nome meu-host] [--ca nfse-lite-mock-ca.pem] [--ca-clientes ca.pem] [--sem-conferir-assinatura]
  *
  * Ferramenta de teste: sem --ca-clientes, qualquer certificado de cliente entra.
  * Não exponha fora da sua máquina ou da rede do CI.
@@ -24,11 +24,12 @@ const { values } = parseArgs({
     nome: { type: 'string', multiple: true, default: [] },
     ca: { type: 'string', default: 'nfse-lite-mock-ca.pem' },
     'ca-clientes': { type: 'string' },
+    'sem-conferir-assinatura': { type: 'boolean', default: false },
     ajuda: { type: 'boolean', short: 'h', default: false },
   },
 });
 if (values.ajuda) {
-  console.log('nfse-lite-mock [--porta 8443] [--host 127.0.0.1] [--nome meu-host]... [--ca nfse-lite-mock-ca.pem] [--ca-clientes ca.pem]');
+  console.log('nfse-lite-mock [--porta 8443] [--host 127.0.0.1] [--nome meu-host]... [--ca nfse-lite-mock-ca.pem] [--ca-clientes ca.pem] [--sem-conferir-assinatura]');
   process.exit(0);
 }
 const porta = Number(values.porta);
@@ -38,7 +39,7 @@ if (!Number.isInteger(porta) || porta < 0 || porta > 65535) {
 }
 
 const caClientes = values['ca-clientes'] ? readFileSync(values['ca-clientes']) : undefined;
-const mock = await iniciarMock({ porta, host: values.host, nomes: values.nome, ...(caClientes ? { caClientes } : {}) });
+const mock = await iniciarMock({ porta, host: values.host, nomes: values.nome, ...(caClientes ? { caClientes } : {}), conferirAssinatura: !values['sem-conferir-assinatura'] });
 const arquivoCa = resolve(values.ca);
 writeFileSync(arquivoCa, mock.ca);
 console.log(`nfse-lite-mock em ${mock.url}`);

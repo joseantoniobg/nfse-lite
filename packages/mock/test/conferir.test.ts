@@ -1,0 +1,114 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash, sign } from 'node:crypto';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { canonicaDe, conferir } from '../src/conferir.ts';
+import { gerarAssinante } from '../src/index.ts';
+import { assinado } from './assinado.ts';
+
+const NFSE = 'http://www.sped.fazenda.gov.br/nfse';
+const DSIG = 'http://www.w3.org/2000/09/xmldsig#';
+const ID = 'DPS355030821234567800019500900000000000000001';
+const temXmllint = spawnSync('xmllint', ['--version']).status === 0;
+
+test('DPS assinada confere; sem assinatura é E0717; conteúdo, digest ou valor alterados são E0714', () => {
+  const ok = assinado('DPS', 'infDPS', ID, '<a>1</a>');
+  assert.equal(conferir(ok, 'DPS', 'infDPS'), undefined);
+  assert.equal(conferir(`<DPS xmlns="${NFSE}"><infDPS Id="${ID}"><a>1</a></infDPS></DPS>`, 'DPS', 'infDPS')?.Codigo, 'E0717');
+  const alterado = ok.replace('<a>1</a>', '<a>2</a>');
+  assert.match(conferir(alterado, 'DPS', 'infDPS')?.Complemento ?? '', /DigestValue/);
+  const valor = /<SignatureValue>([^<]+)</.exec(ok)![1]!;
+  const outroValor = ok.replace(valor, (valor[0] === 'A' ? 'B' : 'A') + valor.slice(1));
+  assert.match(conferir(outroValor, 'DPS', 'infDPS')?.Complemento ?? '', /SignatureValue/);
+  // Referência para outro Id, Signature duplicada, ou fora do lugar.
+  assert.equal(conferir(ok.replace(`URI="#${ID}"`, 'URI="#outro"'), 'DPS', 'infDPS')?.Codigo, 'E0714');
+  const sig = ok.slice(ok.indexOf('<Signature'), ok.lastIndexOf('</DPS>'));
+  assert.equal(conferir(ok.replace('</DPS>', `${sig}</DPS>`), 'DPS', 'infDPS')?.Codigo, 'E0714');
+  assert.equal(conferir(ok.replace(sig, '').replace('<a>1</a>', `<a>1</a>${sig}`), 'DPS', 'infDPS')?.Codigo, 'E0717');
+});
+
+test('o XML pode vir fora da forma canônica: declaração, autofechadas, aspas simples, atributos fora de ordem, referências, CDATA e prefixos', () => {
+  // Forma canônica do infDPS, escrita à mão.
+  const canonico = `<infDPS xmlns="${NFSE}" Id="${ID}"><a b="1" c="x&amp;y"></a><t>&lt;1 &amp; 2&gt;</t></infDPS>`;
+  const solto = `<infDPS   Id='${ID}' ><a c="x&#38;y"  b='1'/><t><![CDATA[<1 & 2>]]></t></infDPS>`;
+  const xml = assinado('DPS', 'infDPS', ID, '', { canonico, xmlInf: solto });
+  assert.equal(conferir(`<?xml version="1.0" encoding="UTF-8"?>\r\n${xml}`, 'DPS', 'infDPS'), undefined);
+  // Com prefixo no lugar do namespace padrão: a forma canônica muda, e a assinatura acima não serve.
+  const prefixado = xml.replace(`<DPS xmlns="${NFSE}"`, `<nf:DPS xmlns:nf="${NFSE}"`).replace('</DPS>', '</nf:DPS>').replace(`<infDPS `, '<nf:infDPS ').replace('</infDPS>', '</nf:infDPS>');
+  assert.equal(conferir(prefixado, 'DPS', 'infDPS')?.Codigo, 'E0714');
+});
+
+test('C14N inclusiva leva os namespaces herdados; a exclusiva, só os usados', () => {
+  // Raiz com um prefixo que o infDPS não usa: entra na inclusiva, não na exclusiva.
+  const inclusiva = `<infDPS xmlns="${NFSE}" xmlns:z="urn:z" Id="${ID}"><a></a></infDPS>`;
+  const exclusiva = `<infDPS xmlns="${NFSE}" Id="${ID}"><a></a></infDPS>`;
+  const montar = (canonico: string, alg: string) =>
+    assinado('DPS', 'infDPS', ID, '<a></a>', { canonico })
+      .replace(`<DPS xmlns="${NFSE}"`, `<DPS xmlns="${NFSE}" xmlns:z="urn:z"`)
+      .replace(/<Transform Algorithm="http:\/\/www\.w3\.org\/TR\/2001\/REC-xml-c14n-20010315"><\/Transform>/, `<Transform Algorithm="${alg}"></Transform>`);
+  // A SignedInfo não muda (a assinatura é refeita pelo assinado só quando a digest muda), então refaz a assinatura aqui.
+  const reassinar = (xml: string) => {
+    const assinante = gerarAssinante(1);
+    const si = xml.slice(xml.indexOf('<SignedInfo>'), xml.indexOf('</SignedInfo>') + 13);
+    const valor = sign('sha256', Buffer.from(si.replace('<SignedInfo>', `<SignedInfo xmlns="${DSIG}" xmlns:z="urn:z">`)), assinante.chavePrivada).toString('base64');
+    return xml.replace(/<SignatureValue>[^<]*</, `<SignatureValue>${valor}<`).replace(/<X509Certificate>[^<]*</, `<X509Certificate>${assinante.certificadoB64}<`);
+  };
+  const INC = 'http://www.w3.org/TR/2001/REC-xml-c14n-20010315';
+  const EXC = 'http://www.w3.org/2001/10/xml-exc-c14n#';
+  assert.equal(conferir(reassinar(montar(inclusiva, INC)), 'DPS', 'infDPS'), undefined);
+  assert.equal(conferir(reassinar(montar(exclusiva, EXC)), 'DPS', 'infDPS'), undefined);
+  assert.equal(conferir(reassinar(montar(exclusiva, INC)), 'DPS', 'infDPS')?.Codigo, 'E0714');
+  assert.equal(conferir(reassinar(montar(inclusiva, EXC)), 'DPS', 'infDPS')?.Codigo, 'E0714');
+});
+
+test('pedido de evento: confere como a DPS', () => {
+  const id = 'PRE' + '3'.repeat(50) + '101101';
+  assert.equal(conferir(assinado('pedRegEvento', 'infPedReg', id, '<e101101></e101101>'), 'pedRegEvento', 'infPedReg'), undefined);
+  assert.equal(conferir(`<pedRegEvento xmlns="${NFSE}"><infPedReg Id="${id}"></infPedReg></pedRegEvento>`, 'pedRegEvento', 'infPedReg')?.Codigo, 'E0717');
+});
+
+test('XML inválido é E1235, não exceção', () => {
+  for (const xml of [
+    '<DPS',
+    `<!DOCTYPE x [<!ENTITY e "x">]><DPS xmlns="${NFSE}"/>`,
+    `<DPS xmlns="${NFSE}"><a>&e;</a></DPS>`,
+    `<DPS xmlns="${NFSE}"><a></b></DPS>`,
+    `<DPS xmlns="${NFSE}" a="1" a="2"/>`,
+    `<x:DPS/>`,
+    `<DPS xmlns="urn:outro"/>`,
+    `<DPS xmlns="${NFSE}"/><DPS xmlns="${NFSE}"/>`,
+    '<a>'.repeat(200),
+  ])
+    assert.equal(conferir(xml, 'DPS', 'infDPS')?.Codigo, 'E1235', xml.slice(0, 60));
+});
+
+test('C14N do mock igual à do xmllint (documento inteiro, com comentários)', { skip: !temXmllint && 'sem xmllint' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'c14n-'));
+  const casos = [
+    `<r xmlns="urn:a" xmlns:b="urn:b"><b:x b:a="2" y="1" c="0" xmlns:c="urn:c" c:b="3"/><c xmlns=""><d xmlns="urn:a"/></c></r>`,
+    `<r xmlns:p="urn:p"><p:a xmlns:p="urn:p" xmlns:q="urn:q"><q:b/></p:a><s xmlns:p="urn:outro"><p:c/></s></r>`,
+    `<r a="&#9;&#10;&#13;x&quot;" b="  dois   espaços  "><t>a &amp; b &lt; c &gt; d&#13;</t><!-- nota --><?pi dado?></r>`,
+    `<r xml:lang="pt"><a xml:space="preserve">  </a><![CDATA[<&>]]></r>`,
+    `<r>\r\n linhas\r fim<e></e><e/></r>`,
+    `<r xmlns="urn:a"><a xmlns="urn:a"><b xmlns=""/></a></r>`,
+  ];
+  casos.forEach((xml, i) => {
+    const f = join(dir, `${i}.xml`);
+    writeFileSync(f, xml);
+    const raiz = /^<([\w:]+)/.exec(xml)![1]!.replace(/^\w+:/, '');
+    for (const [flag, exclusiva] of [['--c14n', false], ['--exc-c14n', true]] as const) {
+      const esperado = execFileSync('xmllint', [flag, f]).toString('utf8');
+      assert.equal(canonicaDe(xml, raiz, { exclusiva, comentarios: true }), esperado, `caso ${i} ${flag}`);
+    }
+  });
+});
+
+test('digest é do infDPS canônico (conferência cruzada com SHA-256 direto)', () => {
+  const canonico = `<infDPS xmlns="${NFSE}" Id="${ID}"><a></a></infDPS>`;
+  const xml = assinado('DPS', 'infDPS', ID, '<a></a>');
+  assert.equal(/<DigestValue>([^<]+)</.exec(xml)![1], createHash('sha256').update(canonico).digest('base64'));
+  assert.equal(canonicaDe(xml, 'infDPS'), canonico);
+});

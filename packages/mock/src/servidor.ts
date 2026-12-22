@@ -20,6 +20,7 @@ import { setTimeout as esperar } from 'node:timers/promises';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { gerarAssinante, gerarCertificados } from './certificados.ts';
 import { assinarXml, duplaCodificacao, reserializar } from './assinatura.ts';
+import { conferir } from './conferir.ts';
 
 const compactar = (xml: string): string => gzipSync(Buffer.from(xml, 'utf8')).toString('base64');
 function descompactar(b64: string): string {
@@ -62,6 +63,12 @@ export interface OpcoesMock {
   caClientes?: string | Buffer;
   /** Prazo para receber uma requisição inteira, em ms (padrão 30 s); conexão ociosa cai no dobro. */
   prazoMs?: number;
+  /**
+   * Confere a assinatura da DPS e do pedido de evento, como a SEFIN (padrão:
+   * true). Sem assinatura, E0717; assinatura que não confere, E0714. A cadeia e
+   * o titular do certificado não são conferidos. `false` aceita qualquer coisa.
+   */
+  conferirAssinatura?: boolean;
 }
 
 interface Nota {
@@ -132,6 +139,7 @@ function chaveFalsa(idDps: string, n: number): string {
 /** Inicia o mock. `mock.url` é o endereço base para os clientes SEFIN e ADN. */
 export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
   const prazo = op.prazoMs ?? 30_000;
+  const conferirAssinatura = op.conferirAssinatura ?? true;
   const tls = op.tls ?? gerarCertificados(['localhost', '127.0.0.1', ...(op.nomes ?? [])]);
   const assinante = gerarAssinante();
   const assinarNfse = (xml: string) => assinarXml(xml, 'infNFSe', assinante);
@@ -249,6 +257,8 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
     // Prefixo de namespace e aspas simples são XML válido.
     const idDps = /<(?:[\w.-]+:)?infDPS\b[^>]*?\sId=(["'])(DPS\d{42})\1/.exec(dps)?.[2];
     if (!idDps) return { status: 400, corpo: { ...base(), erros: [{ Codigo: 'E1235', Descricao: 'Falha no schema XML' }] } };
+    const assinatura = conferirAssinatura ? conferir(dps, 'DPS', 'infDPS') : undefined;
+    if (assinatura) return { status: 400, corpo: { ...base(), idDPS: idDps, erros: [assinatura] } };
     if (porDps.has(idDps)) {
       return {
         status: 400,
@@ -446,7 +456,9 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
       const ped = descompactar(textoDe(corpo.pedidoRegistroEventoXmlGZipB64));
       const tipo = /<e(\d{6})>/.exec(ped)?.[1];
       const k = `${p[1]}/${tipo}/1`;
-      if (!notas.has(p[1]!)) r = { status: 400, corpo: { ...base(), erro: { codigo: 'E0840', descricao: 'NFS-e inexistente' } } };
+      const assinatura = conferirAssinatura ? conferir(ped, 'pedRegEvento', 'infPedReg') : undefined;
+      if (assinatura) r = { status: 400, corpo: { ...base(), erro: assinatura } };
+      else if (!notas.has(p[1]!)) r = { status: 400, corpo: { ...base(), erro: { codigo: 'E0840', descricao: 'NFS-e inexistente' } } };
       else if (eventos.has(k) || (tipo === '101101' && cancelada(p[1]!)))
         r = { status: 400, corpo: { ...base(), erro: { Codigo: 'E0840', Descricao: 'Evento já registrado' } } };
       else {

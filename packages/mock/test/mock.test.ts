@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { gerarCertificados, iniciarMock } from '../src/index.ts';
+import { assinado } from './assinado.ts';
 
 const gz = (s: string) => gzipSync(Buffer.from(s)).toString('base64');
 const ID = 'DPS355030821234567800019500900000000000000001';
@@ -59,7 +60,7 @@ test('gera CA e certificado de servidor válidos, sem OpenSSL', () => {
 test('emite, consulta e cancela com qualquer certificado de cliente; sem certificado, 401', async () => {
   const mock = await iniciarMock();
   try {
-    const dps = `<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02"><infDPS Id="${ID}"><x/></infDPS></DPS>`;
+    const dps = assinado('DPS', 'infDPS', ID, '<x></x>');
     const r = await chamar(mock.url, mock.ca, 'POST', '/nfse', { dpsXmlGZipB64: gz(dps) });
     assert.equal(r.status, 201);
     const chave: string = r.json.chaveAcesso;
@@ -81,7 +82,7 @@ test('emite, consulta e cancela com qualquer certificado de cliente; sem certifi
 });
 
 test('aceita infDPS com prefixo de namespace e aspas simples', async () => {
-  const mock = await iniciarMock();
+  const mock = await iniciarMock({ conferirAssinatura: false });
   try {
     const dps = `<nf:DPS xmlns:nf="http://www.sped.fazenda.gov.br/nfse"><nf:infDPS versao='1.02' Id='${ID}'/></nf:DPS>`;
     const r = await chamar(mock.url, mock.ca, 'POST', '/nfse', { dpsXmlGZipB64: gz(dps) });
@@ -106,7 +107,7 @@ test('ADN: CNPJ da consulta com dígito verificador errado é E2246', async () =
 });
 
 test('ADN: E2241 para chave de outro contribuinte, pelo CNPJ do CN do certificado de cliente', async () => {
-  const mock = await iniciarMock();
+  const mock = await iniciarMock({ conferirAssinatura: false });
   try {
     const dps = `<DPS><infDPS Id="${ID}"/></DPS>`;
     const chave: string = (await chamar(mock.url, mock.ca, 'POST', '/nfse', { dpsXmlGZipB64: gz(dps) })).json.chaveAcesso;
@@ -119,7 +120,7 @@ test('ADN: E2241 para chave de outro contribuinte, pelo CNPJ do CN do certificad
 });
 
 test('rotas de controle: falhar, rejeitar, estado, limpar; entradas inválidas são 400', async () => {
-  const mock = await iniciarMock();
+  const mock = await iniciarMock({ conferirAssinatura: false });
   try {
     const dps = (n: number) => gz(`<DPS><infDPS Id="${ID.slice(0, -1)}${n}"/></DPS>`);
     assert.equal((await chamar(mock.url, mock.ca, 'POST', '/__mock/falhar', { rota: 'POST /nfse', falhas: ['503'] })).status, 204);

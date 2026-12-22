@@ -20,7 +20,7 @@ export const dps = () => {
 // certificado de bytes aleatórios, que não comprimem, como os reais. O tamanho
 // do certificado foi escolhido para o corpo comprimido ficar igual ao da DPS
 // assinada pelo nfse-lite com o certificado das fixtures (~2,2 KB): referência
-// maior inflaria o piso e favoreceria o nfse-lite. O mock não confere a assinatura.
+// maior inflaria o piso e favoreceria o nfse-lite. O benchmark sobe o mock com --sem-conferir-assinatura.
 const xml = (nome, v) =>
   typeof v === 'object' ? `<${nome}>${Object.entries(v).map(([k, x]) => xml(k, x)).join('')}</${nome}>` : `<${nome}>${v}</${nome}>`;
 const assinatura =
