@@ -49,7 +49,7 @@ function instalado(dir: string): { bytes: number; pacotes: number } {
       } else if (e.isFile()) bytes += statSync(p).size;
     }
   };
-  visitar(join(dir, 'node_modules'));
+  if (existsSync(join(dir, 'node_modules'))) visitar(join(dir, 'node_modules'));
   return { bytes, pacotes };
 }
 
@@ -57,7 +57,7 @@ function filho(nome: string, cenario: string, extra: Record<string, unknown> = {
   return new Promise((ok, erro) => {
     const t0 = performance.now();
     // Ambiente mínimo: o SDK de terceiro não herda variáveis (tokens, senhas) do shell de quem roda.
-    const p = spawn(process.execPath, ['--expose-gc', join(aqui, 'src', 'cenario.ts'), nome, cenario], {
+    const p = spawn(process.execPath, ['--expose-gc', join(aqui, 'src', 'cenario.mjs'), nome, cenario], {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: { PATH: process.env.PATH ?? '' },
     });
@@ -97,18 +97,23 @@ interface Resultado {
   escopo: unknown;
   instalado: { bytes: number; pacotes: number };
   cenarios: Record<string, Record<string, Resumo>>;
+  /**
+   * RSS de pico nas emissões menos o da referência node:https (mesmas requisições,
+   * sem SDK), em MB e pelas medianas: o que o SDK custa além do piso do Node.
+   */
+  acimaDoPisoMb?: number;
   erro?: string;
 }
 
 const resultados: Resultado[] = [];
 for (const nome of escolhidos) {
   const dir = join(aqui, 'adaptadores', nome);
-  const mod = (await import(join(dir, 'adaptador.mjs'))) as { nome: string; versao(): Promise<string>; escopo: unknown; cliente?: unknown };
+  const mod = (await import(join(dir, 'adaptador.mjs'))) as { nome: string; versao(): Promise<string>; escopo: unknown; cliente?: unknown; cenarios?: string[] };
   const r: Resultado = { nome: mod.nome, adaptador: nome, versao: await mod.versao(), escopo: mod.escopo, instalado: instalado(dir), cenarios: {} };
   resultados.push(r);
   const mock = await subirMock();
   try {
-    for (const cenario of ['partida', 'vazao', ...(mod.cliente ? ['emissoes'] : [])]) {
+    for (const cenario of mod.cenarios ?? ['partida', 'vazao', ...(mod.cliente ? ['emissoes'] : [])]) {
       const amostras: Record<string, number[]> = {};
       for (let i = 0; i < rodadas; i++) {
         const m = await filho(nome, cenario, cenario === 'emissoes' ? { url: mock.url, ca: mock.ca, base: i * n } : {});
@@ -124,6 +129,15 @@ for (const nome of escolhidos) {
     mock.parar();
   }
 }
+
+const REFERENCIA = 'referencia-node';
+const piso = resultados.find((r) => r.adaptador === REFERENCIA)?.cenarios.emissoes?.picoRssMb?.mediana;
+for (const r of resultados) {
+  const pico = r.cenarios.emissoes?.picoRssMb?.mediana;
+  if (piso !== undefined && pico !== undefined && r.adaptador !== REFERENCIA) r.acimaDoPisoMb = pico - piso;
+}
+// A referência vai por último na tabela.
+resultados.sort((a, b) => Number(a.adaptador === REFERENCIA) - Number(b.adaptador === REFERENCIA));
 
 // Data de Brasília no nome do arquivo e nos textos (a rodada da noite não vira "amanhã" em UTC).
 const hoje = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
@@ -146,13 +160,16 @@ writeFileSync(arquivo, JSON.stringify({ ambiente, resultados }, null, 2) + '\n')
 const f = (x: number | undefined, d = 1) => (x === undefined || Number.isNaN(x) ? '—' : x.toLocaleString('pt-BR', { maximumFractionDigits: d, minimumFractionDigits: d }));
 const med = (r: Resultado, c: string, k: string) => r.cenarios[c]?.[k]?.mediana;
 console.log(`\nNode ${process.version}, ${ambiente.plataforma}, ${ambiente.cpu}; ${rodadas} rodadas, mediana (p95 no JSON).\n`);
-console.log(`| SDK | Versão | Instalado | Pacotes | Partida (import + certificado + 1ª DPS) | DPS/s (montar + assinar + compactar) | Emissões/s contra o mock | RSS de pico em ${n.toLocaleString('pt-BR')} emissões |`);
-console.log('|---|---|---|---|---|---|---|---|');
-for (const r of resultados)
+const comUnidade = (x: number | undefined, u: string, d = 1) => (x === undefined || Number.isNaN(x) ? '—' : `${f(x, d)} ${u}`);
+console.log(`| SDK | Versão | Instalado | Pacotes | Partida (import + certificado + 1ª DPS) | DPS/s (montar + assinar + compactar) | Emissões/s contra o mock | RSS de pico em ${n.toLocaleString('pt-BR')} emissões | RSS acima do piso do Node |`);
+console.log('|---|---|---|---|---|---|---|---|---|');
+for (const r of resultados) {
+  const ref = r.adaptador === REFERENCIA;
   console.log(
-    `| ${r.nome} | ${r.versao} | ${f(r.instalado.bytes / 1024 / 1024)} MB | ${r.instalado.pacotes} | ${f(med(r, 'partida', 'totalMs'))} ms | ${f(med(r, 'vazao', 'opsPorSegundo'), 0)} | ${f(med(r, 'emissoes', 'emissoesPorSegundo'), 0)} | ${f(med(r, 'emissoes', 'picoRssMb'))} MB |` +
+    `| ${r.nome} | ${r.versao} | ${ref ? '—' : comUnidade(r.instalado.bytes / 1024 / 1024, 'MB')} | ${ref ? '—' : r.instalado.pacotes} | ${comUnidade(med(r, 'partida', 'totalMs'), 'ms')} | ${f(med(r, 'vazao', 'opsPorSegundo'), 0)} | ${f(med(r, 'emissoes', 'emissoesPorSegundo'), 0)} | ${comUnidade(med(r, 'emissoes', 'picoRssMb'), 'MB')} | ${ref ? '(piso)' : comUnidade(r.acimaDoPisoMb, 'MB')} |` +
       (r.erro ? ' ⚠️' : ''),
   );
+}
 console.log(`\n${arquivo}`);
 // Adaptador quebrado aparece na tabela (⚠️) e falha o processo, para o CI acusar.
 if (resultados.some((r) => r.erro)) process.exitCode = 1;

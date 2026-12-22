@@ -2,39 +2,42 @@
  * Roda um cenário de um adaptador num processo novo e imprime o resultado em
  * JSON na última linha. Chamado por rodar.ts:
  *
- *   node --expose-gc src/cenario.ts <adaptador> <partida|vazao|emissoes>   (opções em JSON pelo stdin)
+ *   node --expose-gc src/cenario.mjs <adaptador> <partida|vazao|emissoes>   (opções em JSON pelo stdin)
  *
  * As opções (com a senha do .pfx) vêm pelo stdin, não pelos argumentos: a linha
  * de comando de um processo é visível para outros usuários da máquina.
+ *
+ * É JavaScript, não TypeScript, de propósito: rodar um .ts faz o Node carregar o
+ * removedor de tipos, que soma ~24 MB de RSS a todo processo e mascara a
+ * diferença entre os SDKs. O contrato dos adaptadores está em contrato.ts.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
-import type { Adaptador } from './contrato.ts';
 
 const [nome, cenario] = process.argv.slice(2);
-const entrada: Buffer[] = [];
-for await (const b of process.stdin) entrada.push(b as Buffer);
-const op = JSON.parse(Buffer.concat(entrada).toString('utf8') || '{}') as { pfx: string; senha: string; n?: number; base?: number; aquecimento?: number; url?: string; ca?: string };
+const entrada = [];
+for await (const b of process.stdin) entrada.push(b);
+const op = JSON.parse(Buffer.concat(entrada).toString('utf8') || '{}');
 const pfx = readFileSync(op.pfx);
-const gc = (globalThis as { gc?: () => void }).gc ?? (() => {});
-const mb = (b: number) => b / 1024 / 1024;
+const gc = globalThis.gc ?? (() => {});
+const mb = (b) => b / 1024 / 1024;
 const picoRss = () => mb(process.resourceUsage().maxRSS * 1024); // maxRSS vem em KB
 
 const t0 = performance.now();
-const a = (await import(pathToFileURL(join(import.meta.dirname, '..', 'adaptadores', nome!, 'adaptador.mjs')).href)) as Adaptador;
+const a = (await import(pathToFileURL(join(import.meta.dirname, '..', 'adaptadores', nome, 'adaptador.mjs')).href));
 const tImport = performance.now();
 const ctx = await a.carregar(pfx, op.senha);
 const tCarregar = performance.now();
 
-let r: Record<string, unknown>;
+let r;
 if (cenario === 'partida') {
   const b64 = await a.dps(ctx, 1);
   const tDps = performance.now();
   // A saída tem que ser uma DPS de verdade: gzip em base64, com o Id da nota 1 e assinada.
   const xml = gunzipSync(Buffer.from(b64, 'base64')).toString('utf8');
-  const { idDps } = (await import(pathToFileURL(join(import.meta.dirname, '..', 'adaptadores', 'dados.mjs')).href)) as { idDps(n: number): string };
+  const { idDps } = (await import(pathToFileURL(join(import.meta.dirname, '..', 'adaptadores', 'dados.mjs')).href));
   if (!xml.includes(`Id="${idDps(1)}"`) || !/<(?:\w+:)?SignatureValue>[A-Za-z0-9+/=\s]{100,}</.test(xml))
     throw new Error(`a DPS gerada não tem o Id esperado ou não está assinada: ${xml.slice(0, 300)}`);
   r = { importMs: tImport - t0, carregarMs: tCarregar - tImport, primeiraDpsMs: tDps - tCarregar, totalMs: tDps - t0, rssMb: mb(process.memoryUsage().rss) };
@@ -55,7 +58,7 @@ if (cenario === 'partida') {
 } else if (cenario === 'emissoes') {
   const n = op.n ?? 1000;
   if (!a.cliente) throw new Error('o adaptador não tem cliente');
-  const c = await a.cliente(ctx, { url: op.url!, ca: op.ca! });
+  const c = await a.cliente(ctx, { url: op.url, ca: op.ca });
   gc();
   const base = process.memoryUsage();
   const inicio = performance.now();

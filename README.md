@@ -41,25 +41,29 @@ try {
 
 Os SDKs de NFS-e Nacional para Node ocupam de 5 a 60 MB instalados e dependem de node-forge, xml-crypto e libxml em WASM. O nfse-lite usa só o que já vem no Node (`node:crypto`, `node:https`, `node:zlib`). Cada afirmação de desempenho sai de um [benchmark público e reproduzível](packages/bench/README.md). Nele, cada SDK roda em processo próprio, faz a mesma nota contra o mesmo simulador com mTLS e está instalado do npm numa versão fixa:
 
-| SDK | Versão | Leiaute | Valida XSD | Instalado | Pacotes | Partida | DPS/s | Emissões/s | RSS de pico (1.000 emissões) |
-|---|---|---|---|---|---|---|---|---|---|
-| **nfse-lite** | 0.0.0 | 1.02 | validador gerado dos XSDs | **0,4 MB** | **1** | **15,6 ms** | **2.680** | **1.370** | **122 MB** |
-| @useinvio/nfse-sdk | 3.3.1 | 1.01 | libxml2-wasm | 5,1 MB | 7 | 87,6 ms | 516 | —¹ | —¹ |
-| nfse-js | 0.3.0 | 1.01 | não (opcional) | 15,6 MB | 18 | 83,9 ms | 851 | 422 | 262 MB |
-| open-nfse | 0.12.2 | 1.02 | xmllint-wasm | 32,8 MB | 68 | 197,1 ms | 31 | 32 | 239 MB |
-| nfse-brazil-national | 1.1.0 | 1.00 | não (opcional) | 38,2 MB | 106 | 156,2 ms | 469 | 354 | 284 MB |
-| nfse-nacional | 0.3.0 | 1.01 | Zod | 60,4 MB | 134 | 92,1 ms | 865 | 55 | 286 MB |
+| SDK | Versão | Leiaute | Valida XSD | Instalado | Pacotes | Partida | DPS/s | Emissões/s | RSS de pico | RSS acima do piso do Node |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **nfse-lite** | 0.0.0 | 1.02 | validador gerado dos XSDs | **0,4 MB** | **1** | **14,4 ms** | **2.672** | **1.242** | **103 MB** | **1,4 MB** |
+| @useinvio/nfse-sdk | 3.3.1 | 1.01 | libxml2-wasm | 5,1 MB | 7 | 87,0 ms | 516 | —¹ | —¹ | —¹ |
+| nfse-js | 0.3.0 | 1.01 | não (opcional) | 15,6 MB | 18 | 81,4 ms | 862 | 407 | 239 MB | 137 MB |
+| open-nfse | 0.12.2 | 1.02 | xmllint-wasm | 32,8 MB | 68 | 182,7 ms | 34 | 32 | 224 MB | 123 MB |
+| nfse-brazil-national | 1.1.0 | 1.00 | não (opcional) | 38,2 MB | 106 | 130,8 ms | 471 | 343 | 266 MB | 165 MB |
+| nfse-nacional | 0.3.0 | 1.01 | Zod | 60,4 MB | 134 | 89,8 ms | 897 | 60 | 270 MB | 169 MB |
+| *referência: `node:https` puro²* | — | — | — | — | — | — | — | 2.949 | 101 MB | (piso) |
 
-Medianas de 10 rodadas, Node 24.21, macOS arm64 (Apple M5 Pro), 21/12/2026, à noite (horário de Brasília). Os p95, mínimos e máximos estão em [`packages/bench/resultados/2026-12-21-node24.json`](packages/bench/resultados/2026-12-21-node24.json). ¹ O `@useinvio/nfse-sdk` tem o endereço da SEFIN fixo no código.
+Medianas de 10 rodadas, Node 24.21, macOS arm64 (Apple M5 Pro), 21/12/2026, à noite (horário de Brasília). RSS de pico em 1.000 emissões. Os p95, mínimos e máximos estão em [`resultados/2026-12-21-node24.json`](packages/bench/resultados/2026-12-21-node24.json).
+
+1. O `@useinvio/nfse-sdk` tem o endereço da SEFIN fixo no código.
+2. Faz as mesmas requisições, com a mesma nota e o mesmo tamanho de corpo comprimido (~2,2 KB), mTLS e keep-alive, sem montar, validar nem assinar nada. É o piso de memória do próprio Node nesse cenário: nenhum SDK em Node fica abaixo dele.
 
 Contra a mediana dos concorrentes, o nfse-lite tem:
 
-- partida **5,9×** mais rápida;
-- **5,2×** mais DPS por segundo e **6,7×** mais emissões por segundo;
+- partida **6,2×** mais rápida;
+- **5,2×** mais DPS por segundo e **6,2×** mais emissões por segundo;
 - tamanho instalado **82×** menor;
-- RSS de pico **2,2×** menor.
+- memória acima do piso do Node de **1,4 MB contra 151 MB**. O valor do nfse-lite está dentro do ruído do próprio piso, que varia de 99 a 106 MB entre rodadas.
 
-A meta do plano para o RSS era 3×; o ponto de partida é medir onde vão os 122 MB.
+No RSS absoluto a diferença é 2,5×, porque os ~100 MB do piso entram na conta de todos.
 
 Primeira medição, só da leitura do certificado A1, contra o node-forge ([detalhes](docs/s0-spike.md)):
 

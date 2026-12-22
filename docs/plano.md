@@ -40,11 +40,13 @@ Downloads no último mês, pelo npm: `open-nfse` ~18,5 mil, `@useinvio/nfse-sdk`
 | Dependências em runtime | **0** | `package.json` |
 | Pacote principal instalado | ≤ 300 KB (medido em 21/12: 347 KB, dos quais 223 KB são tipos gerados com documentação; o runtime tem 108 KB) | soma dos bytes do `node_modules` |
 | Bundle do caminho "emitir" (min + gzip) | ≤ 50 KB | esbuild + metafile |
-| Cold start (`import` + carregar o certificado) | ≥ 3× mais rápido que a mediana dos concorrentes (medido em 21/12, com a 1ª DPS: 5,9×) | `packages/bench`, processo novo por rodada |
-| Memória para 1.000 emissões contra o mock | ≥ 3× menos RSS que a mediana (medido em 21/12: 2,2×, 122 MB contra 273 MB; **ainda não atingida**) | `maxRSS` do processo, `--expose-gc` |
+| Cold start (`import` + carregar o certificado) | ≥ 3× mais rápido que a mediana dos concorrentes (medido em 21/12, com a 1ª DPS: 6,2×) | `packages/bench`, processo novo por rodada |
+| Memória para 1.000 emissões contra o mock | ≥ 3× menos RSS **acima do piso do Node** que a mediana (medido em 21/12: 1,4 MB contra 151 MB; no absoluto, 103 MB contra 252 MB, ou 2,5×) | `maxRSS` do processo menos o da referência `node:https` puro, mesmas requisições |
 | Vazão (montar + assinar + compactar a DPS) | ≥ 2× a mediana (medido em 21/12: 5,2×) | `packages/bench`, laço próprio com `performance.now()` |
 
 Se o spike mostrar que alguma meta é irreal, ajustamos o número e publicamos o resultado verdadeiro, com o mesmo método para todos.
+
+A meta de memória era RSS absoluto ≥ 3× menor. Em 21/12, a medição mostrou um piso de ~100 MB que é do próprio Node: só fazer as mesmas 1.000 requisições HTTPS com mTLS, sem SDK, já chega a isso. Com a mediana dos concorrentes em ~250 MB, o máximo possível seria ~2,5×. Com o OK do usuário, a meta passou a ser medida acima do piso, e o absoluto continua publicado ao lado.
 
 ## 4. Escopo
 
