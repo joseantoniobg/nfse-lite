@@ -20,6 +20,7 @@ import { setTimeout as esperar } from 'node:timers/promises';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { gerarAssinante, gerarCertificados } from './certificados.ts';
 import { assinarXml, duplaCodificacao, reserializar } from './assinatura.ts';
+import { conferir } from './conferir.ts';
 
 const compactar = (xml: string): string => gzipSync(Buffer.from(xml, 'utf8')).toString('base64');
 function descompactar(b64: string): string {
@@ -62,6 +63,12 @@ export interface OpcoesMock {
   caClientes?: string | Buffer;
   /** Prazo para receber uma requisição inteira, em ms (padrão 30 s); conexão ociosa cai no dobro. */
   prazoMs?: number;
+  /**
+   * Confere a assinatura da DPS e do pedido de evento, como a SEFIN (padrão:
+   * true). Sem assinatura, E0717; assinatura que não confere, E0714. A cadeia e
+   * o titular do certificado não são conferidos. `false` aceita qualquer coisa.
+   */
+  conferirAssinatura?: boolean;
 }
 
 interface Nota {
@@ -118,6 +125,8 @@ export interface Mock {
   fechar(): Promise<void>;
 }
 
+const ID_PEDIDO = /^PRE(?:[0-9]{56}|[0-9]{9}[0-9A-Z]{14}[0-9]{22}[0-9A-Z]{4}[0-9]{7})$/;
+
 function chaveFalsa(idDps: string, n: number): string {
   // 50 posições, no formato do leiaute: município (7), ambiente gerador (1),
   // tipo de inscrição (1), inscrição (14), número (13), AAMM (4), código (9) e DV (1).
@@ -132,6 +141,7 @@ function chaveFalsa(idDps: string, n: number): string {
 /** Inicia o mock. `mock.url` é o endereço base para os clientes SEFIN e ADN. */
 export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
   const prazo = op.prazoMs ?? 30_000;
+  const conferirAssinatura = op.conferirAssinatura ?? true;
   const tls = op.tls ?? gerarCertificados(['localhost', '127.0.0.1', ...(op.nomes ?? [])]);
   const assinante = gerarAssinante();
   const assinarNfse = (xml: string) => assinarXml(xml, 'infNFSe', assinante);
@@ -245,10 +255,16 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
 
   const cancelada = (chave: string) => eventos.has(`${chave}/101101/1`) || eventos.has(`${chave}/105102/1`);
 
-  function processarDps(dps: string): { status: number; corpo?: unknown } {
-    // Prefixo de namespace e aspas simples são XML válido.
-    const idDps = /<(?:[\w.-]+:)?infDPS\b[^>]*?\sId=(["'])(DPS\d{42})\1/.exec(dps)?.[2];
+  function processarDps(entrada: string): { status: number; corpo?: unknown } {
+    // Sem a conferência: busca no texto (prefixo de namespace e aspas simples são XML válido).
+    const achado = /<(?:[\w.-]+:)?infDPS\b[^>]*?\sId=(["'])(DPS\d{42})\1/.exec(entrada)?.[2];
+    const conferida = conferirAssinatura ? conferir(entrada, 'DPS', 'infDPS') : undefined;
+    if (conferida && 'Codigo' in conferida) return { status: 400, corpo: { ...base(), ...(achado ? { idDPS: achado } : {}), erros: [conferida] } };
+    // Com a conferência, o Id é o do infDPS assinado.
+    const idDps = conferida ? (/^DPS\d{42}$/.test(conferida.id) ? conferida.id : undefined) : achado;
     if (!idDps) return { status: 400, corpo: { ...base(), erros: [{ Codigo: 'E1235', Descricao: 'Falha no schema XML' }] } };
+    // Com a conferência, o resto lê a forma canônica do que foi conferido (CDATA vira texto escapado).
+    const dps = conferida ? conferida.texto : entrada;
     if (porDps.has(idDps)) {
       return {
         status: 400,
@@ -444,13 +460,19 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
         : { status: 404, corpo: { ...base(), erro: { codigo: 'E404', descricao: 'Chave de acesso não encontrada.' } } };
     } else if (req.method === 'POST' && p[0] === 'nfse' && p[2] === 'eventos' && p.length === 3) {
       const ped = descompactar(textoDe(corpo.pedidoRegistroEventoXmlGZipB64));
-      const tipo = /<e(\d{6})>/.exec(ped)?.[1];
+      const conferido = conferirAssinatura ? conferir(ped, 'pedRegEvento', 'infPedReg') : undefined;
+      // Com a conferência, o tipo vem do infPedReg assinado; sem ela, do texto.
+      const tipo = conferido ? ('Codigo' in conferido ? undefined : conferido.tipoEvento) : /<e(\d{6})>/.exec(ped)?.[1];
       const k = `${p[1]}/${tipo}/1`;
-      if (!notas.has(p[1]!)) r = { status: 400, corpo: { ...base(), erro: { codigo: 'E0840', descricao: 'NFS-e inexistente' } } };
+      if (conferido && 'Codigo' in conferido) r = { status: 400, corpo: { ...base(), erro: conferido } };
+      // TSIdPedRegEvt (1.01: só dígitos; 1.02: CNPJ alfanumérico), com a chave e o tipo deste pedido.
+      else if (conferido && (!ID_PEDIDO.test(conferido.id) || conferido.id.slice(3, 53) !== p[1] || conferido.id.slice(53, 59) !== tipo))
+        r = { status: 400, corpo: { ...base(), erro: { Codigo: 'E1235', Descricao: 'Falha no schema XML', Complemento: `Id do pedido ${conferido.id} fora do padrão ou de outra chave ou tipo` } } };
+      else if (!notas.has(p[1]!)) r = { status: 400, corpo: { ...base(), erro: { codigo: 'E0840', descricao: 'NFS-e inexistente' } } };
       else if (eventos.has(k) || (tipo === '101101' && cancelada(p[1]!)))
         r = { status: 400, corpo: { ...base(), erro: { Codigo: 'E0840', Descricao: 'Evento já registrado' } } };
       else {
-        const xml = montarEvento(p[1]!, tipo ?? '000000', ped);
+        const xml = montarEvento(p[1]!, tipo ?? '000000', conferido && !('Codigo' in conferido) ? conferido.texto : ped);
         eventos.set(k, xml);
         distribuir(p[1]!, 'EVENTO', xml, tipo === '101101' ? 'CANCELAMENTO' : `E${tipo}`);
         r = { status: 201, corpo: { ...base(), eventoXmlGZipB64: compactar(saida(sim.adulterarEvento ? assinarEvento(sim.adulterarEvento(xml)) : xml)) } };

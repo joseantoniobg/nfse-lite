@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { gerarCertificados, iniciarMock } from '../src/index.ts';
+import { assinado } from './assinado.ts';
 
 const gz = (s: string) => gzipSync(Buffer.from(s)).toString('base64');
 const ID = 'DPS355030821234567800019500900000000000000001';
@@ -59,7 +60,7 @@ test('gera CA e certificado de servidor válidos, sem OpenSSL', () => {
 test('emite, consulta e cancela com qualquer certificado de cliente; sem certificado, 401', async () => {
   const mock = await iniciarMock();
   try {
-    const dps = `<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02"><infDPS Id="${ID}"><x/></infDPS></DPS>`;
+    const dps = assinado('DPS', 'infDPS', ID, '<x></x>');
     const r = await chamar(mock.url, mock.ca, 'POST', '/nfse', { dpsXmlGZipB64: gz(dps) });
     assert.equal(r.status, 201);
     const chave: string = r.json.chaveAcesso;
@@ -80,8 +81,53 @@ test('emite, consulta e cancela com qualquer certificado de cliente; sem certifi
   }
 });
 
-test('aceita infDPS com prefixo de namespace e aspas simples', async () => {
+test('com a conferência, tag dentro de CDATA é texto: não vira substituição', async () => {
   const mock = await iniciarMock();
+  try {
+    const subst = `<subst><chSubstda>${'1'.repeat(50)}</chSubstda><cMotivo>01</cMotivo></subst>`;
+    // Forma canônica: o CDATA vira texto escapado (é isso que a assinatura cobre).
+    const canonico = `<infDPS xmlns="http://www.sped.fazenda.gov.br/nfse" Id="${ID}"><xOutInf>${subst.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</xOutInf></infDPS>`;
+    const dps = assinado('DPS', 'infDPS', ID, '', { canonico, xmlInf: `<infDPS Id="${ID}"><xOutInf><![CDATA[${subst}]]></xOutInf></infDPS>` });
+    const r = await chamar(mock.url, mock.ca, 'POST', '/nfse', { dpsXmlGZipB64: gz(dps) });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+  } finally {
+    await mock.fechar();
+  }
+});
+
+test('pedido de evento: Id no padrão do XSD, com a chave e o tipo do pedido', async () => {
+  const mock = await iniciarMock();
+  try {
+    const chave: string = (await chamar(mock.url, mock.ca, 'POST', '/nfse', { dpsXmlGZipB64: gz(assinado('DPS', 'infDPS', ID, '<x></x>')) })).json.chaveAcesso;
+    const pedido = (id: string) => ({ pedidoRegistroEventoXmlGZipB64: gz(assinado('pedRegEvento', 'infPedReg', id, '<e101101><xDesc>Cancelamento</xDesc></e101101>')) });
+    const outraChave = chave.slice(0, -1) + (chave.endsWith('0') ? '1' : '0');
+    for (const id of ['x', `PRE${outraChave}101101`, `PRE${chave}105102`]) {
+      const r = await chamar(mock.url, mock.ca, 'POST', `/nfse/${chave}/eventos`, pedido(id));
+      assert.equal(r.json.erro?.Codigo, 'E1235', id);
+    }
+    const sem = await chamar(mock.url, mock.ca, 'POST', `/nfse/${chave}/eventos`, { pedidoRegistroEventoXmlGZipB64: gz(`<pedRegEvento xmlns="http://www.sped.fazenda.gov.br/nfse"><infPedReg Id="PRE${chave}101101"><e101101></e101101></infPedReg></pedRegEvento>`) });
+    assert.equal(sem.json.erro?.Codigo, 'E0717');
+    assert.equal((await chamar(mock.url, mock.ca, 'POST', `/nfse/${chave}/eventos`, pedido(`PRE${chave}101101`))).status, 201);
+  } finally {
+    await mock.fechar();
+  }
+});
+
+test('com a conferência, comentário (fora da digest) é recusado: nada que o mock lê fica sem assinatura', async () => {
+  const mock = await iniciarMock();
+  try {
+    const falso = `${ID.slice(0, -1)}9`;
+    const dps = assinado('DPS', 'infDPS', ID, '<x></x>', { xmlInf: `<!-- <infDPS Id="${falso}"> --><infDPS Id="${ID}"><x></x></infDPS>` });
+    const r = await chamar(mock.url, mock.ca, 'POST', '/nfse', { dpsXmlGZipB64: gz(dps) });
+    assert.equal(r.json.erros?.[0]?.Codigo, 'E1235');
+    assert.equal(mock.notas.size, 0);
+  } finally {
+    await mock.fechar();
+  }
+});
+
+test('aceita infDPS com prefixo de namespace e aspas simples', async () => {
+  const mock = await iniciarMock({ conferirAssinatura: false });
   try {
     const dps = `<nf:DPS xmlns:nf="http://www.sped.fazenda.gov.br/nfse"><nf:infDPS versao='1.02' Id='${ID}'/></nf:DPS>`;
     const r = await chamar(mock.url, mock.ca, 'POST', '/nfse', { dpsXmlGZipB64: gz(dps) });
@@ -106,7 +152,7 @@ test('ADN: CNPJ da consulta com dígito verificador errado é E2246', async () =
 });
 
 test('ADN: E2241 para chave de outro contribuinte, pelo CNPJ do CN do certificado de cliente', async () => {
-  const mock = await iniciarMock();
+  const mock = await iniciarMock({ conferirAssinatura: false });
   try {
     const dps = `<DPS><infDPS Id="${ID}"/></DPS>`;
     const chave: string = (await chamar(mock.url, mock.ca, 'POST', '/nfse', { dpsXmlGZipB64: gz(dps) })).json.chaveAcesso;
@@ -119,7 +165,7 @@ test('ADN: E2241 para chave de outro contribuinte, pelo CNPJ do CN do certificad
 });
 
 test('rotas de controle: falhar, rejeitar, estado, limpar; entradas inválidas são 400', async () => {
-  const mock = await iniciarMock();
+  const mock = await iniciarMock({ conferirAssinatura: false });
   try {
     const dps = (n: number) => gz(`<DPS><infDPS Id="${ID.slice(0, -1)}${n}"/></DPS>`);
     assert.equal((await chamar(mock.url, mock.ca, 'POST', '/__mock/falhar', { rota: 'POST /nfse', falhas: ['503'] })).status, 204);

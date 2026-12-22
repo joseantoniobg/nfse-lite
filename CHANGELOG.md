@@ -8,6 +8,10 @@ Mudanças relevantes para quem usa o `nfse-lite` e o `@nfse-lite/mock`. As vers�
 
 - **Revogação opcional** dos certificados que assinam as respostas da SEFIN e do ADN (`assinatura: { revogacao: true }`): LCR e OCSP, sem dependências, com cache e falha fechada. Desligada por padrão. Veja a [referência da SEFIN](docs/sefin.md#revogação-opcional).
 
+### @nfse-lite/mock
+
+- **Confere a assinatura da DPS e do pedido de evento**, como a SEFIN: sem assinatura, E0717; assinatura que não confere, E0714. Implementação própria (C14N inclusiva e exclusiva), sem importar o SDK. Quem testava com DPS sem assinatura passa `conferirAssinatura: false` (ou `--sem-conferir-assinatura`).
+
 ## 1.0.0-rc.0 (22/12/2026)
 
 Primeira versão publicada no npm: [`nfse-lite`](https://www.npmjs.com/package/nfse-lite) e [`@nfse-lite/mock`](https://www.npmjs.com/package/@nfse-lite/mock), na tag `next`.

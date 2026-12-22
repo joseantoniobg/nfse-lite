@@ -159,7 +159,7 @@ Serve para três coisas: testes sem certificado real, CI determinístico e bench
 - Distribuído como imagem Docker e como pacote npm. Serve para qualquer linguagem, o que dá alcance além da bolha TS.
 - Entregue em 21/12/2026 (`packages/mock`). O cliente é qualquer certificado, e as rotas de controle ficam em `/__mock/` (ver o [README](../packages/mock/README.md)). Ficaram para depois:
   - a validação por `xmllint`: o leiaute já é validado no cliente, e o `xmllint` como dependência do mock afastaria quem usa só o Node;
-  - a conferência da assinatura, que espera o canonicalizador de entrada da entrega de verificação de assinatura.
+  - a conferência da assinatura (entregue em 22/12/2026, com C14N própria do mock, independente da do SDK: E0717 e E0714; a cadeia e o titular, E0715 a E0718, ficam de fora porque o certificado de teste não é ICP-Brasil).
 - Anotado na revisão de segurança do Codex (21/12/2026, com o OK do usuário): o mock não vincula leitura e rotas de controle ao contribuinte do certificado. É uma ferramenta local de teste, sem dados reais, com aviso no README e na CLI, `--ca-clientes` e Docker publicado só em 127.0.0.1.
 
 ## 9. Benchmark público (`@nfse-lite/bench`)
