@@ -46,8 +46,8 @@ export function numerosDoBenchmark(raiz = join(process.cwd(), '..')): { versao: 
     numeros: [
       { valor: `${br(mb(lite.instalado.bytes))} MB`, rotulo: 'instalado', detalhe: `${br(medianaDe((r) => mb(r.instalado.bytes)) / mb(lite.instalado.bytes), 0)}× menor que a mediana` },
       { valor: `${br(lite.acimaDoPisoMb!)} MB`, rotulo: 'de memória acima do piso do Node', detalhe: `contra ${br(medianaDe((r) => r.acimaDoPisoMb), 0)} MB da mediana` },
-      { valor: `${br(emissoes(lite)! / medianaDe(emissoes))}×`, rotulo: 'mais emissões por segundo', detalhe: `${br(emissoes(lite)!, 0)} por segundo contra o simulador` },
-      { valor: `${br(medianaDe(partida) / partida(lite)!)}×`, rotulo: 'partida mais rápida', detalhe: `${br(partida(lite)!)} ms até a 1ª DPS assinada` },
+      { valor: `${br(emissoes(lite)! / medianaDe(emissoes))}×`, rotulo: 'mais emissões por segundo', detalhe: `${br(emissoes(lite)!, 0)} por segundo, contra ${br(medianaDe(emissoes), 0)} da mediana` },
+      { valor: `${br(medianaDe(partida) / partida(lite)!)}×`, rotulo: 'partida mais rápida', detalhe: `${br(partida(lite)!)} ms até a 1ª DPS assinada, contra ${br(medianaDe(partida), 0)} ms` },
     ],
   };
 }
