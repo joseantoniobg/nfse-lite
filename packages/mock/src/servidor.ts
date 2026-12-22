@@ -254,11 +254,13 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
   const cancelada = (chave: string) => eventos.has(`${chave}/101101/1`) || eventos.has(`${chave}/105102/1`);
 
   function processarDps(dps: string): { status: number; corpo?: unknown } {
-    // Prefixo de namespace e aspas simples são XML válido.
-    const idDps = /<(?:[\w.-]+:)?infDPS\b[^>]*?\sId=(["'])(DPS\d{42})\1/.exec(dps)?.[2];
+    // Sem a conferência: busca no texto (prefixo de namespace e aspas simples são XML válido).
+    const achado = /<(?:[\w.-]+:)?infDPS\b[^>]*?\sId=(["'])(DPS\d{42})\1/.exec(dps)?.[2];
+    const conferida = conferirAssinatura ? conferir(dps, 'DPS', 'infDPS') : undefined;
+    if (conferida && 'Codigo' in conferida) return { status: 400, corpo: { ...base(), ...(achado ? { idDPS: achado } : {}), erros: [conferida] } };
+    // Com a conferência, o Id é o do infDPS assinado.
+    const idDps = conferida ? (/^DPS\d{42}$/.test(conferida.id) ? conferida.id : undefined) : achado;
     if (!idDps) return { status: 400, corpo: { ...base(), erros: [{ Codigo: 'E1235', Descricao: 'Falha no schema XML' }] } };
-    const assinatura = conferirAssinatura ? conferir(dps, 'DPS', 'infDPS') : undefined;
-    if (assinatura) return { status: 400, corpo: { ...base(), idDPS: idDps, erros: [assinatura] } };
     if (porDps.has(idDps)) {
       return {
         status: 400,
@@ -454,10 +456,11 @@ export async function iniciarMock(op: OpcoesMock = {}): Promise<Mock> {
         : { status: 404, corpo: { ...base(), erro: { codigo: 'E404', descricao: 'Chave de acesso não encontrada.' } } };
     } else if (req.method === 'POST' && p[0] === 'nfse' && p[2] === 'eventos' && p.length === 3) {
       const ped = descompactar(textoDe(corpo.pedidoRegistroEventoXmlGZipB64));
-      const tipo = /<e(\d{6})>/.exec(ped)?.[1];
+      const conferido = conferirAssinatura ? conferir(ped, 'pedRegEvento', 'infPedReg') : undefined;
+      // Com a conferência, o tipo vem do infPedReg assinado; sem ela, do texto.
+      const tipo = conferido ? ('Codigo' in conferido ? undefined : conferido.tipoEvento) : /<e(\d{6})>/.exec(ped)?.[1];
       const k = `${p[1]}/${tipo}/1`;
-      const assinatura = conferirAssinatura ? conferir(ped, 'pedRegEvento', 'infPedReg') : undefined;
-      if (assinatura) r = { status: 400, corpo: { ...base(), erro: assinatura } };
+      if (conferido && 'Codigo' in conferido) r = { status: 400, corpo: { ...base(), erro: conferido } };
       else if (!notas.has(p[1]!)) r = { status: 400, corpo: { ...base(), erro: { codigo: 'E0840', descricao: 'NFS-e inexistente' } } };
       else if (eventos.has(k) || (tipo === '101101' && cancelada(p[1]!)))
         r = { status: 400, corpo: { ...base(), erro: { Codigo: 'E0840', Descricao: 'Evento já registrado' } } };

@@ -81,6 +81,20 @@ test('emite, consulta e cancela com qualquer certificado de cliente; sem certifi
   }
 });
 
+test('com a conferência, o Id é o do infDPS assinado, não o de um comentário antes dele', async () => {
+  const mock = await iniciarMock();
+  try {
+    const falso = `${ID.slice(0, -1)}9`;
+    const dps = assinado('DPS', 'infDPS', ID, '<x></x>', { xmlInf: `<!-- <infDPS Id="${falso}"> --><infDPS Id="${ID}"><x></x></infDPS>` });
+    const r = await chamar(mock.url, mock.ca, 'POST', '/nfse', { dpsXmlGZipB64: gz(dps) });
+    assert.equal(r.status, 201);
+    assert.equal((await chamar(mock.url, mock.ca, 'GET', `/dps/${ID.slice(3)}`)).json.chaveAcesso, r.json.chaveAcesso);
+    assert.equal((await chamar(mock.url, mock.ca, 'GET', `/dps/${falso.slice(3)}`)).status, 404);
+  } finally {
+    await mock.fechar();
+  }
+});
+
 test('aceita infDPS com prefixo de namespace e aspas simples', async () => {
   const mock = await iniciarMock({ conferirAssinatura: false });
   try {

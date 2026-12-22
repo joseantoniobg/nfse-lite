@@ -374,12 +374,20 @@ export interface ErroAssinatura {
   Complemento?: string;
 }
 
+/** O que foi conferido, lido do próprio elemento assinado (não de uma busca no texto). */
+export interface Conferido {
+  /** O Id do inf*. */
+  id: string;
+  /** No pedido de evento, o tipo (o filho e101101, e105102... do infPedReg), sem o "e". */
+  tipoEvento?: string;
+}
+
 /**
  * Confere `<raiz><inf Id=...>...</inf><Signature/></raiz>` (raiz DPS ou
- * pedRegEvento, no namespace da NFS-e). Devolve o erro, como a SEFIN, ou
- * undefined se a assinatura confere.
+ * pedRegEvento, no namespace da NFS-e). Devolve o erro, como a SEFIN, ou o
+ * que foi conferido.
  */
-export function conferir(xml: string, raiz: 'DPS' | 'pedRegEvento', inf: 'infDPS' | 'infPedReg'): ErroAssinatura | undefined {
+export function conferir(xml: string, raiz: 'DPS' | 'pedRegEvento', inf: 'infDPS' | 'infPedReg'): ErroAssinatura | Conferido {
   const doc = raiz === 'DPS' ? 'da DPS' : 'do Pedido de Registro de Evento';
   let r: Elemento;
   try {
@@ -398,9 +406,10 @@ export function conferir(xml: string, raiz: 'DPS' | 'pedRegEvento', inf: 'infDPS
   const sigs = dsig(r, 'Signature');
   if (!sigs.length) return { Codigo: 'E0717', Descricao: `A assinatura é obrigatória quando for enviado para o Web Service. É obrigatória a existência da assinatura ${doc} quando for enviado para Web Service.` };
   try {
-    const infs = elementos(r).filter((f) => f.local === inf && f.uri === NFSE);
-    conferirAssinatura(um(infs, inf), um(sigs, 'Signature'));
-    return undefined;
+    const el = um(elementos(r).filter((f) => f.local === inf && f.uri === NFSE), inf);
+    conferirAssinatura(el, um(sigs, 'Signature'));
+    const tipo = elementos(el).find((f) => f.uri === NFSE && /^e\d{6}$/.test(f.local))?.local.slice(1);
+    return { id: attr(el, 'Id')!, ...(tipo ? { tipoEvento: tipo } : {}) };
   } catch (e) {
     if (!(e instanceof XmlInvalido)) throw e;
     return { Codigo: 'E0714', Descricao: 'Arquivo enviado com erro na assinatura.', Complemento: e.message };
