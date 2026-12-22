@@ -27,7 +27,9 @@ Passos para publicar uma versão. Os passos marcados com **(externo)** tornam al
    npm stage approve <id>   # um por pacote; npm stage download <id> baixa o tarball para conferir antes
    ```
 
-   Para recusar, use `npm stage reject <id>`. O registro pode segurar a versão aprovada por alguns minutos, e nesse tempo `npm view` mostra um `0.0.0-stage`. Confira no fim com `npm view <pacote> dist-tags`.
+   Se o `approve` responder `409` ("automated review hasn't finished"), o npm ainda está revisando o pacote. Basta esperar alguns minutos e repetir: o estágio continua válido. Para recusar, use `npm stage reject <id>`.
+
+   A `1.0.0` saiu assim em 22/12/2026: os dois pacotes foram preparados pelo CI, com proveniência no log do Sigstore, e aprovados pelo mantenedor (o mock depois de um `409`). Num projeto vazio, depois de `npm install nfse-lite @nfse-lite/mock`, o `npm audit signatures` confirma a proveniência dos dois. A `next` não acompanha a `latest` sozinha. Para apontá-la para a versão estável, rode `npm dist-tag add <pacote>@<versão> next`, com 2FA. O registro pode segurar a versão aprovada por alguns minutos, e nesse tempo `npm view` mostra um `0.0.0-stage`. Confira no fim com `npm view <pacote> dist-tags`.
 
 ### Configuração única do trusted publishing (feita uma vez)
 
