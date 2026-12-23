@@ -29,7 +29,7 @@ jobs:
         env:
           TAG: ${{ github.event.release.tag_name }}
         run: |
-          for p in core mock; do
+          for p in core mock mcp; do
             v=$(node -p "require('./packages/$p/package.json').version")
             if [ "v$v" != "$TAG" ]; then echo "::error::packages/$p está em $v, a release é $TAG"; exit 1; fi
           done
@@ -41,7 +41,7 @@ jobs:
       - name: npm pack
         run: |
           mkdir -p "$RUNNER_TEMP/pacotes"
-          for p in core mock; do
+          for p in core mock mcp; do
             (cd "packages/$p" && npm pack --pack-destination "$RUNNER_TEMP/pacotes")
           done
           ls -l "$RUNNER_TEMP/pacotes"
@@ -67,6 +67,7 @@ jobs:
         pacote:
           - { nome: nfse-lite, arquivo: nfse-lite }
           - { nome: '@nfse-lite/mock', arquivo: nfse-lite-mock }
+          - { nome: '@nfse-lite/mcp', arquivo: nfse-lite-mcp }
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
