@@ -10,7 +10,7 @@ import { criarClienteSefin, type NfseEmitida } from '../../core/src/sefin/index.
 import { dpsExportacao } from '../../core/test/exemplos.ts';
 import { iniciarSimulador, type Simulador } from '../../core/test/simulador-sefin.ts';
 import { validar } from '../src/esquema.ts';
-import { criarFerramentas, idDpsDaNfse, mascarar, semAssinaturas, type Configuracao, type Ferramentas } from '../src/ferramentas.ts';
+import { criarFerramentas, dataHora, idDpsDaNfse, mascarar, semAssinaturas, type Configuracao, type Ferramentas } from '../src/ferramentas.ts';
 import type { ResultadoFerramenta } from '../src/protocolo.ts';
 
 const fixtures = join(import.meta.dirname, '..', '..', 'core', 'test', 'fixtures', 'generated');
@@ -164,6 +164,17 @@ test('montar_dps: a emissão exige data, hora e fuso', () => {
   // Sem fuso, o dia da nota dependeria do relógio de quem roda o servidor.
   for (const emissao of ['2026-12-21', '2026-12-21T18:00:00', '2026-12-21 18:00:00-03:00', 'ontem', '21/12/2026']) {
     assert.equal(validar(esquema, { ...nota, emissao }).length, 1, emissao);
+  }
+});
+
+test('montar_dps: dia ou hora que não existe é recusado, não trocado por outra data', async () => {
+  assert.equal(dataHora('2026-12-21T18:00:00-03:00')?.toISOString(), '2026-12-21T21:00:00.000Z');
+  assert.equal(dataHora('2028-02-29T23:59:59Z')?.toISOString(), '2028-02-29T23:59:59.000Z');
+  assert.equal(dataHora('2026-12-21T18:00+05:30')?.toISOString(), '2026-12-21T12:30:00.000Z');
+  // O Date sozinho aceitaria 30 de fevereiro e devolveria 2 de março.
+  for (const texto of ['2026-02-30T12:00:00-03:00', '2027-02-29T12:00:00Z', '2026-04-31T00:00:00Z', '2026-12-21T24:00:00Z', '2026-12-21T12:60:00Z', '2026-00-10T12:00:00Z', '2026-12-21T12:00:00+99:00']) {
+    assert.equal(dataHora(texto), undefined, texto);
+    assert.match(await erro(local, 'montar_dps', { ...nota, emissao: texto }), /data ou hora inexistente/, texto);
   }
 });
 

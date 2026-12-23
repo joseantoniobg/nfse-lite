@@ -111,6 +111,22 @@ export function mascarar(documento: string): string {
     : `***.${documento.slice(3, 6)}.${documento.slice(6, 9)}-**`;
 }
 
+/**
+ * A data e hora de um texto que já passou por `DATA_HORA`, ou undefined se o dia
+ * ou a hora não existem. O `Date` aceita "2026-02-30" e devolve 2 de março: aqui
+ * a data civil informada tem de ser a que vai para a DPS.
+ */
+export function dataHora(texto: string): Date | undefined {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(texto);
+  if (!m) return undefined;
+  const [ano, mes, dia, hora, minuto, segundo] = m.slice(1).map((v) => Number(v ?? 0)) as [number, number, number, number, number, number];
+  const civil = new Date(Date.UTC(ano, mes - 1, dia, hora, minuto, segundo));
+  const existe =
+    civil.getUTCFullYear() === ano && civil.getUTCMonth() === mes - 1 && civil.getUTCDate() === dia && civil.getUTCHours() === hora && civil.getUTCMinutes() === minuto && civil.getUTCSeconds() === segundo;
+  const quando = new Date(texto);
+  return existe && !Number.isNaN(quando.getTime()) ? quando : undefined;
+}
+
 /** Os identificadores informados para o tomador ou o intermediário: o montador espera exatamente um. */
 function identificadores(pessoa: unknown): string[] {
   return typeof pessoa === 'object' && pessoa !== null ? ['cnpj', 'cpf', 'nif', 'semNif'].filter((k) => (pessoa as Objeto)[k] !== undefined) : [];
@@ -461,8 +477,8 @@ export function criarFerramentas(cfg: Configuracao): Ferramentas {
         const { emissao, ...resto } = a;
         let quando: Date | undefined;
         if (emissao !== undefined) {
-          quando = new Date(emissao as string);
-          if (Number.isNaN(quando.getTime())) throw new ErroFerramenta('emissao: use data e hora em ISO 8601, por exemplo 2026-12-21T18:00:00-03:00');
+          quando = dataHora(emissao as string);
+          if (!quando) throw new ErroFerramenta('emissao: data ou hora inexistente. Use ISO 8601 com o fuso, por exemplo 2026-12-21T18:00:00-03:00');
         }
         const erros: ErroLeiaute[] = [];
         // O montador fica com o primeiro identificador e ignora os outros: aqui isso é erro, não escolha.
