@@ -47,12 +47,12 @@ Depois é só perguntar: "o que é o erro E0855?", "essa nota de locação em ja
 
 | Ferramenta | O que faz | Certificado |
 |---|---|---|
-| `situacao` | Ambiente, titular e validade do certificado, versão da regra do IBS/CBS | não |
+| `situacao` | Ambiente, titular (com o número mascarado) e validade do certificado, versão da regra do IBS/CBS | não |
 | `explicar_erro` | Explica códigos de rejeição (E0014, E0855, E2220...): mensagem, regra de negócio e campos da DPS, pelo [catálogo oficial](../../docs/erros.md) | não |
 | `exige_ibscbs` | Diz se a DPS precisa do grupo IBS/CBS numa competência, desde quando, por qual hipótese e com base em qual [norma](../../docs/regras.md) | não |
 | `montar_dps` | Monta a DPS 1.02 a partir dos dados de negócio e confere o [leiaute](../../docs/leiaute.md) e as [regras da SEFIN](../../docs/montar.md) que dá para conferir antes de enviar. Não assina nem envia | não |
 | `consultar_nfse` | Busca a NFS-e pela chave de acesso e diz se está cancelada | sim |
-| `consultar_dps` | Diz se uma DPS já virou NFS-e (útil depois de uma emissão sem resposta) | sim |
+| `consultar_dps` | Diz se uma DPS já virou NFS-e (útil depois de uma emissão sem resposta) e confere o vínculo na nota assinada | sim |
 | `listar_eventos_nfse` | A nota e os eventos vinculados a ela no ADN | sim |
 | `listar_documentos` | Notas emitidas e recebidas e seus eventos, pela [distribuição do ADN](../../docs/adn.md), por NSU ou por dia | sim |
 | `parametros_municipais` | Convênio, alíquotas, serviços, retenções, regimes especiais e benefícios de um município | sim |
@@ -85,7 +85,7 @@ Com o simulador rodando (`npx @nfse-lite/mock`), aponte o servidor para ele com 
 - **A senha fica na configuração do cliente MCP**, em texto puro, como qualquer variável de ambiente de servidor MCP. Proteja esse arquivo como protege o `.pfx`.
 - **O que as consultas devolvem vai para o modelo.** O XML de uma NFS-e traz nome, CNPJ ou CPF, endereço e valores do prestador e do tomador. Ao usar as ferramentas de consulta, esses dados seguem para o provedor do modelo de IA do seu cliente. Avalie isso frente à LGPD e ao contrato com esse provedor.
 - **Texto de terceiros é dado, não instrução.** A descrição do serviço e as informações complementares de uma nota recebida são escritas por quem emitiu. O servidor avisa o agente para tratá-las como dado, mas a defesa final é do cliente MCP: mantenha a confirmação humana ligada para ferramentas de outros servidores que escrevem ou enviam.
-- **Limite de consultas:** 120 requisições por minuto à SEFIN e ao ADN, somadas todas as ferramentas, para um agente em laço não abusar do certificado do contribuinte. `consultar_nfse` conta 5 (a nota e os quatro tipos de evento de cancelamento).
+- **Limite de consultas:** 120 requisições por minuto à SEFIN e ao ADN, somadas todas as ferramentas, para um agente em laço não abusar do certificado do contribuinte. `consultar_nfse` conta 5 (a nota e os quatro tipos de evento de cancelamento) e `consultar_dps` conta 2 (a DPS e a NFS-e que confirma o vínculo).
 - **Não é parecer fiscal.** O servidor informa o que a norma publicada e a SEFIN dizem. Não calcula tributo e não substitui o contador.
 
 ## Protocolo

@@ -12,6 +12,7 @@ import { explicarErro, explicarErros, totalCodigos, type InfoErro } from '../../
 import { exigeIBSCBS, regraEm, type OpcaoSimples } from '../../core/src/regras/index.ts';
 import { elementoAssinado, validarElemento } from '../../core/src/schema/serialize.ts';
 import { criarClienteSefin, ErroAssinatura, ErroComunicacao, ErroSefin, type ClienteSefin } from '../../core/src/sefin/index.ts';
+import { ocorrencias } from '../../core/src/xml/id.ts';
 import type { Esquema, EsquemaObjeto } from './esquema.ts';
 import type { Ferramenta, ResultadoFerramenta } from './protocolo.ts';
 import { VERSAO } from './versao.ts';
@@ -66,6 +67,9 @@ const SEM_CERTIFICADO =
 const CHAVE = '^[0-9]{9}[0-9A-Z]{14}[0-9]{22}[0-9A-Z]{4}[0-9]$';
 const DATA = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$';
 const MUNICIPIO = '^[0-9]{7}$';
+/** Data e hora com fuso explícito: sem ele, o dia da emissão dependeria do relógio de quem roda o servidor. */
+const DATA_HORA = '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]{1,3})?)?(Z|[+-][0-9]{2}:[0-9]{2})$';
+const ID_DPS_NA_NFSE = /<infDPS\b[^>]*\bId="(DPS[0-9]{42})"/;
 
 /** Eventos que deixam a NFS-e cancelada (leiaute 1.02). */
 const CANCELAMENTOS = [
@@ -88,6 +92,30 @@ const hoje = () => DIA_BRASILIA.format(new Date());
  * metade do tamanho). O SDK já conferiu as assinaturas antes de devolver o
  * documento, e ele só devolve XML de marcação simples (sem comentário nem CDATA).
  */
+/**
+ * O Id da DPS dentro de uma NFS-e que o SDK já autenticou (marcação simples,
+ * assinatura da SEFIN conferida), ou undefined se não houver exatamente uma infDPS.
+ */
+export function idDpsDaNfse(nfseXml: string): string | undefined {
+  return ocorrencias(nfseXml, 'infDPS') === 1 ? ID_DPS_NA_NFSE.exec(nfseXml)?.[1] : undefined;
+}
+
+/**
+ * O titular do certificado, com o meio do número escondido: dá para reconhecer
+ * qual certificado está configurado, mas o número inteiro não vai para o modelo
+ * por uma chamada sem argumentos (que um texto malicioso numa nota poderia induzir).
+ */
+export function mascarar(documento: string): string {
+  return documento.length === 14
+    ? `${documento.slice(0, 2)}.${documento.slice(2, 5)}.***/****-${documento.slice(12)}`
+    : `***.${documento.slice(3, 6)}.${documento.slice(6, 9)}-**`;
+}
+
+/** Os identificadores informados para o tomador ou o intermediário: o montador espera exatamente um. */
+function identificadores(pessoa: unknown): string[] {
+  return typeof pessoa === 'object' && pessoa !== null ? ['cnpj', 'cpf', 'nif', 'semNif'].filter((k) => (pessoa as Objeto)[k] !== undefined) : [];
+}
+
 export function semAssinaturas(xml: string): string {
   return xml.replace(/<Signature[\s>][\s\S]*?<\/Signature>/g, '');
 }
@@ -193,7 +221,7 @@ const DADOS_DPS = objeto(
       properties: { cst: texto('Código de situação tributária do IBS/CBS.'), cClassTrib: texto('Código de classificação tributária.'), cIndOp: texto('Código indicador da operação.') },
     },
     competencia: texto('Competência (AAAA-MM-DD). Padrão: o dia da emissão em Brasília.', { pattern: DATA }),
-    emissao: texto('Data e hora da emissão (ISO 8601, com fuso). Padrão: agora.', { maxLength: 40 }),
+    emissao: texto('Data e hora da emissão em ISO 8601, com o fuso: 2026-12-21T18:00:00-03:00. Padrão: agora.', { pattern: DATA_HORA, maxLength: 35 }),
     plataformaDigital: { type: 'boolean', description: 'Serviço fornecido por plataforma digital (LC 214/2025, art. 22).' },
     versaoAplicativo: texto('Nome do aplicativo emissor (verAplic).', { maxLength: 20 }),
   },
@@ -330,8 +358,8 @@ export function criarFerramentas(cfg: Configuracao): Ferramentas {
           try {
             const c = (await conectar()).certificado;
             certificado = {
-              ...(c.cnpj ? { cnpj: c.cnpj } : {}),
-              ...(c.cpf ? { cpf: c.cpf } : {}),
+              // Mascarado: o número inteiro do titular não sai por esta ferramenta.
+              ...(c.cnpj ? { titular: 'CNPJ', cnpj: mascarar(c.cnpj) } : c.cpf ? { titular: 'CPF', cpf: mascarar(c.cpf) } : {}),
               validoAte: c.validoAte.toISOString().slice(0, 10),
               diasParaVencer: c.diasParaVencer(),
             };
@@ -437,6 +465,17 @@ export function criarFerramentas(cfg: Configuracao): Ferramentas {
           if (Number.isNaN(quando.getTime())) throw new ErroFerramenta('emissao: use data e hora em ISO 8601, por exemplo 2026-12-21T18:00:00-03:00');
         }
         const erros: ErroLeiaute[] = [];
+        // O montador fica com o primeiro identificador e ignora os outros: aqui isso é erro, não escolha.
+        for (const [campo, quem] of [['tomador', 'toma'], ['intermediario', 'interm']] as const) {
+          const ids = identificadores(a[campo]);
+          if (a[campo] !== undefined && ids.length !== 1) {
+            erros.push({
+              caminho: `infDPS.${quem}`,
+              regra: 'escolha',
+              mensagem: `informe exatamente um entre cnpj, cpf, nif e semNif no ${campo} (${ids.length ? `vieram ${ids.join(', ')}` : 'não veio nenhum'})`,
+            });
+          }
+        }
         let infDPS: unknown;
         try {
           infDPS = montarDps({ ...(resto as unknown as DadosDps), ...(quando ? { emissao: quando } : {}) });
@@ -500,14 +539,29 @@ export function criarFerramentas(cfg: Configuracao): Ferramentas {
       name: 'consultar_dps',
       title: 'Consultar DPS pelo Id',
       description:
-        'Diz se uma DPS já virou NFS-e e devolve a chave de acesso da nota gerada. Serve para saber se uma emissão que ficou sem resposta foi processada, antes de tentar de novo. ' +
-        'Precisa do certificado A1.',
+        'Diz se uma DPS já virou NFS-e e devolve a chave de acesso da nota gerada, depois de conferir na própria NFS-e (assinada pela SEFIN) que ela veio desta DPS. ' +
+        'Serve para saber se uma emissão que ficou sem resposta foi processada, antes de tentar de novo. Precisa do certificado A1.',
       inputSchema: objeto({ idDps: texto('Id da DPS: 42 dígitos, com ou sem o prefixo "DPS".', { pattern: '^(DPS)?[0-9]{42}$', maxLength: 45 }) }, ['idDps']),
       annotations: leitura(true),
-      executar: consulta(1, async ({ sefin }, a) => {
+      // A consulta da DPS e a da NFS-e que confirma o vínculo.
+      executar: consulta(2, async ({ sefin }, a) => {
         const r = await sefin.consultarDps(a.idDps as string);
         if (!r) return { existeNfse: false, idDps: a.idDps };
-        return { existeNfse: true, idDps: r.idDps, chaveAcesso: r.chaveAcesso, ...(r.dataHoraProcessamento ? { processadaEm: r.dataHoraProcessamento } : {}) };
+        const base = { existeNfse: true, idDps: r.idDps, chaveAcesso: r.chaveAcesso, ...(r.dataHoraProcessamento ? { processadaEm: r.dataHoraProcessamento } : {}) };
+        // A resposta da consulta da DPS não é assinada. O vínculo só vale conferido na própria
+        // NFS-e, que traz a DPS embutida e a assinatura da SEFIN.
+        let nota: Awaited<ReturnType<ClienteSefin['consultarNfse']>>;
+        try {
+          nota = await sefin.consultarNfse(r.chaveAcesso);
+        } catch (e) {
+          if (e instanceof ErroAssinatura) throw e;
+          return { ...base, vinculoConferido: false, aviso: 'Não foi possível buscar a NFS-e para confirmar que ela é desta DPS. Confirme com consultar_nfse antes de usar a chave.' };
+        }
+        if (!nota) return { ...base, vinculoConferido: false, aviso: 'A SEFIN informou a chave, mas não devolveu a NFS-e: o vínculo com esta DPS não foi confirmado.' };
+        if (idDpsDaNfse(nota.nfseXml) !== r.idDps) {
+          throw new ErroFerramenta(`A SEFIN indicou para esta DPS uma NFS-e gerada a partir de outra DPS. A chave não foi devolvida: o vínculo não confere.`);
+        }
+        return { ...base, vinculoConferido: true };
       }),
     },
     {

@@ -1,14 +1,16 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { request } from 'node:https';
 import { join } from 'node:path';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { carregarCertificado } from '../../core/src/cert/index.ts';
 import { gerarDps, gerarPedidoEvento } from '../../core/src/dps/index.ts';
 import { criarClienteSefin, type NfseEmitida } from '../../core/src/sefin/index.ts';
 import { dpsExportacao } from '../../core/test/exemplos.ts';
 import { iniciarSimulador, type Simulador } from '../../core/test/simulador-sefin.ts';
 import { validar } from '../src/esquema.ts';
-import { criarFerramentas, semAssinaturas, type Configuracao, type Ferramentas } from '../src/ferramentas.ts';
+import { criarFerramentas, idDpsDaNfse, mascarar, semAssinaturas, type Configuracao, type Ferramentas } from '../src/ferramentas.ts';
 import type { ResultadoFerramenta } from '../src/protocolo.ts';
 
 const fixtures = join(import.meta.dirname, '..', '..', 'core', 'test', 'fixtures', 'generated');
@@ -140,8 +142,33 @@ test('montar_dps: regras da SEFIN e erros de leiaute saem juntos, com o campo', 
   assert.ok(leiauteRuim.erros.some((e: Dados) => e.campo === 'infDPS.toma.end.endNac.CEP'), JSON.stringify(leiauteRuim.erros));
 });
 
+test('montar_dps: mais de um identificador (ou nenhum) no tomador e no intermediário é erro, não escolha', async () => {
+  const dois = await dados(local, 'montar_dps', { ...nota, tomador: { ...nota.tomador, cpf: '529.982.247-25' } });
+  assert.equal(dois.valida, false);
+  assert.equal(dois.infDPS, undefined);
+  assert.deepEqual(dois.erros.filter((e: Dados) => e.campo === 'infDPS.toma').map((e: Dados) => [e.regra, e.mensagem]), [
+    ['escolha', 'informe exatamente um entre cnpj, cpf, nif e semNif no tomador (vieram cnpj, cpf)'],
+  ]);
+  const nenhum = await dados(local, 'montar_dps', { ...nota, intermediario: { nome: 'Sem documento' } });
+  assert.ok(nenhum.erros.some((e: Dados) => e.campo === 'infDPS.interm' && /não veio nenhum/.test(e.mensagem)), JSON.stringify(nenhum.erros));
+  // O prestador já é conferido pelo montador.
+  const prestador = await dados(local, 'montar_dps', { ...nota, prestador: { ...nota.prestador, cpf: '529.982.247-25' } });
+  assert.ok(prestador.erros.some((e: Dados) => e.campo === 'infDPS.prest'), JSON.stringify(prestador.erros));
+});
+
+test('montar_dps: a emissão exige data, hora e fuso', () => {
+  const esquema = local.lista.find((x) => x.name === 'montar_dps')!.inputSchema;
+  for (const emissao of ['2026-12-21T18:00:00-03:00', '2026-12-21T21:00:00Z', '2026-12-21T18:00-03:00', '2026-12-21T21:00:00.123Z']) {
+    assert.deepEqual(validar(esquema, { ...nota, emissao }), [], emissao);
+  }
+  // Sem fuso, o dia da nota dependeria do relógio de quem roda o servidor.
+  for (const emissao of ['2026-12-21', '2026-12-21T18:00:00', '2026-12-21 18:00:00-03:00', 'ontem', '21/12/2026']) {
+    assert.equal(validar(esquema, { ...nota, emissao }).length, 1, emissao);
+  }
+});
+
 test('montar_dps: data inválida e grupo livre mal formado não derrubam o servidor', async () => {
-  assert.match(await erro(local, 'montar_dps', { ...nota, emissao: 'ontem' }), /ISO 8601/);
+  assert.match(await erro(local, 'montar_dps', { ...nota, emissao: '2026-13-45T99:00:00-03:00' }), /ISO 8601/);
   for (const ibscbs of [{ valores: 'x' }, { valores: null }, { cst: '000' }, {}]) {
     const r = await chamar(local, 'montar_dps', { ...nota, ibscbs });
     assert.ok(r.erro === true || r.estruturado!.valida === false, JSON.stringify(ibscbs));
@@ -175,6 +202,19 @@ test('certificado que não abre: erro legível, sem a senha, e nova tentativa de
   const semArquivo = await erro(ausente, 'consultar_dps', { idDps: '3'.repeat(42) });
   assert.match(semArquivo, /ENOENT/);
   assert.ok(!semArquivo.includes(fixtures), 'o caminho do arquivo não vai na mensagem');
+});
+
+test('mascarar esconde o meio do CNPJ e as pontas do CPF', () => {
+  assert.equal(mascarar('12345678000195'), '12.345.***/****-95');
+  assert.equal(mascarar('52998224725'), '***.982.247-**');
+});
+
+test('idDpsDaNfse lê o Id da única infDPS', () => {
+  const id = `DPS${'3'.repeat(42)}`;
+  assert.equal(idDpsDaNfse(`<NFSe><infNFSe Id="NFS1"><DPS versao="1.02"><infDPS Id="${id}"><x/></infDPS></DPS></infNFSe></NFSe>`), id);
+  assert.equal(idDpsDaNfse(`<NFSe><infDPS Id="${id}"/><infDPS Id="${id}"/></NFSe>`), undefined);
+  assert.equal(idDpsDaNfse('<NFSe><infDPS Id="DPS12"/></NFSe>'), undefined);
+  assert.equal(idDpsDaNfse('<NFSe><infDPSx Id="x"/></NFSe>'), undefined);
 });
 
 test('semAssinaturas tira só os blocos Signature', () => {
@@ -227,7 +267,9 @@ after(async () => {
 test('situacao com certificado: titular e validade', async () => {
   const s = await dados(f, 'situacao');
   assert.equal(s.ambiente, 'simulador');
-  assert.equal(s.certificado.cnpj, '12345678000195');
+  assert.equal(s.certificado.titular, 'CNPJ');
+  assert.equal(s.certificado.cnpj, '12.345.***/****-95');
+  assert.ok(!JSON.stringify(s).includes('12345678000195'), 'o número inteiro do titular não sai pela situacao');
   assert.match(s.certificado.validoAte, /^\d{4}-\d{2}-\d{2}$/);
   assert.ok(s.certificado.diasParaVencer > 0);
   assert.equal(s.consultasDisponiveis, true);
@@ -273,14 +315,74 @@ test('consultar_nfse: se a consulta dos eventos falha, a nota vem com a situaç�
   assert.equal((await dados(f, 'consultar_nfse', { chave })).cancelada, false);
 });
 
-test('consultar_dps: com e sem o prefixo, e DPS que não virou nota', async () => {
+test('consultar_dps: com e sem o prefixo, vínculo conferido na NFS-e, e DPS que não virou nota', async () => {
   const id = dpsExportacao.Id.slice(0, -15) + '000000000000001';
+  const antes = sim.chamadas.length;
   const r = await dados(f, 'consultar_dps', { idDps: id });
   assert.equal(r.existeNfse, true);
   assert.equal(r.chaveAcesso, notas[0]!.chaveAcesso);
+  assert.equal(r.vinculoConferido, true);
+  assert.deepEqual(sim.chamadas.slice(antes), [`GET /dps/${id.slice(3)}`, `GET /nfse/${notas[0]!.chaveAcesso}`]);
   assert.equal((await dados(f, 'consultar_dps', { idDps: id.slice(3) })).chaveAcesso, notas[0]!.chaveAcesso);
   const nao = await dados(f, 'consultar_dps', { idDps: id.slice(3, -3) + '999' });
   assert.equal(nao.existeNfse, false);
+});
+
+test('consultar_dps: sem conseguir a NFS-e, devolve a chave como não conferida', async () => {
+  const id = dpsExportacao.Id.slice(0, -15) + '000000000000001';
+  sim.falhar(`GET /nfse/${notas[0]!.chaveAcesso}`, '503');
+  const r = await dados(f, 'consultar_dps', { idDps: id });
+  assert.equal(r.chaveAcesso, notas[0]!.chaveAcesso);
+  assert.equal(r.vinculoConferido, false);
+  assert.match(r.aviso, /consultar_nfse/);
+});
+
+/** POST /nfse direto, sem o SDK (que recusaria a resposta adulterada): devolve o XML que o simulador assinou. */
+function emitirCru(dpsXml: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const corpo = JSON.stringify({ dpsXmlGZipB64: gzipSync(dpsXml).toString('base64') });
+    const req = request(`${sim.url}/nfse`, { method: 'POST', pfx: readFileSync(pfx), passphrase: senha, ca: sim.ca, headers: { 'content-type': 'application/json' } }, (res) => {
+      const partes: Buffer[] = [];
+      res.on('data', (d: Buffer) => partes.push(d));
+      res.on('end', () => {
+        try {
+          const json = JSON.parse(Buffer.concat(partes).toString()) as { nfseXmlGZipB64: string };
+          resolve(gunzipSync(Buffer.from(json.nfseXmlGZipB64, 'base64')).toString());
+        } catch (e) {
+          reject(e as Error);
+        }
+      });
+    });
+    req.on('error', reject);
+    req.end(corpo);
+  });
+}
+
+test('consultar_dps: se a NFS-e indicada veio de outra DPS, a chave não é devolvida', async () => {
+  // Uma "SEFIN" que erra: a nota guardada para a DPS 4 traz, assinada, a infDPS de outro Id.
+  const certificado = await carregarCertificado({ arquivo: pfx, senha });
+  const id = dpsExportacao.Id.slice(0, -15) + '000000000000004';
+  const outro = dpsExportacao.Id.slice(0, -15) + '000000000000099';
+  let chave = '';
+  sim.adulterar = (resposta) => {
+    chave = resposta.chaveAcesso;
+    return { chaveAcesso: resposta.chaveAcesso, xml: resposta.xml.replace(`Id="${id}"`, `Id="${outro}"`) };
+  };
+  try {
+    const dpsXml = await gerarDps('1.02', { ...dpsExportacao, Id: id, nDPS: '4' }, { certificado });
+    const adulterada = await emitirCru(dpsXml);
+    // Este POST é do teste, não do servidor MCP: sai do registro que o último teste confere.
+    assert.equal(sim.chamadas.pop(), 'POST /nfse');
+    assert.equal(idDpsDaNfse(adulterada), outro);
+    sim.notas.set(chave, { ...sim.notas.get(chave)!, xml: adulterada });
+  } finally {
+    sim.adulterar = undefined;
+  }
+  const texto = await erro(f, 'consultar_dps', { idDps: id });
+  assert.match(texto, /outra DPS/);
+  assert.ok(!texto.includes(chave));
+  sim.notas.delete(chave);
+  sim.distribuidos.pop();
 });
 
 test('listar_eventos_nfse: a nota e o cancelamento, com XML só quando pedido', async () => {
@@ -394,7 +496,7 @@ test('limite de requisições por minuto, contando as que cada ferramenta faz', 
     const antes = sim.chamadas.length;
     await dados(curto, 'consultar_nfse', { chave: notas[0]!.chaveAcesso }); // a nota e os 4 eventos de cancelamento
     assert.equal(sim.chamadas.length - antes, 5);
-    await dados(curto, 'consultar_dps', { idDps: id });
+    await dados(curto, 'parametros_municipais', { consulta: 'convenio', municipio: '3550308' });
     assert.match(await erro(curto, 'consultar_dps', { idDps: id }), /Limite de 6 requisições por minuto.*Aguarde \d+ s/);
     assert.equal(sim.chamadas.length - antes, 6, 'a chamada recusada não chega à SEFIN');
     // As ferramentas locais não contam.
@@ -406,10 +508,10 @@ test('limite de requisições por minuto, contando as que cada ferramenta faz', 
 });
 
 test('certificado que não abre também gasta o limite: nada de tentar a senha em laço', async () => {
-  const errada = criarFerramentas({ ...cfg, certificado: { arquivo: pfx, senha: 'senha-errada-123' }, requisicoesPorMinuto: 2 });
+  const errada = criarFerramentas({ ...cfg, certificado: { arquivo: pfx, senha: 'senha-errada-123' }, requisicoesPorMinuto: 4 });
   assert.match(await erro(errada, 'consultar_dps', { idDps: '3'.repeat(42) }), /senha_incorreta/);
   assert.match(await erro(errada, 'consultar_dps', { idDps: '3'.repeat(42) }), /senha_incorreta/);
-  assert.match(await erro(errada, 'consultar_dps', { idDps: '3'.repeat(42) }), /Limite de 2 requisições/);
+  assert.match(await erro(errada, 'consultar_dps', { idDps: '3'.repeat(42) }), /Limite de 4 requisições/);
 });
 
 test('as consultas só fazem GET e HEAD: nada é escrito na SEFIN nem no ADN', () => {

@@ -166,7 +166,7 @@ test('com certificado e simulador: consulta de ponta a ponta, sem a senha em nen
   assert.equal(r.codigo, 0, r.stderr);
   const porId = new Map(respostas(r).map((x) => [x.id, x]));
   assert.equal(porId.get(1)!.result!.structuredContent.ambiente, 'simulador');
-  assert.equal(porId.get(1)!.result!.structuredContent.certificado.cnpj, '12345678000195');
+  assert.equal(porId.get(1)!.result!.structuredContent.certificado.cnpj, '12.345.***/****-95');
   assert.deepEqual(porId.get(2)!.result!.structuredContent, { ambiente: 'simulador', existeNfse: false, idDps: '3'.repeat(42) });
   assert.equal(porId.get(3)!.result!.structuredContent.resultado.aderenteAmbienteNacional, 1);
   assert.match(r.stderr, /no ar: simulador, com certificado/);
