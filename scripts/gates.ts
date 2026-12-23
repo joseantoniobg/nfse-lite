@@ -3,7 +3,9 @@
 //   node scripts/gates.ts
 //
 // 1. Zero dependências de runtime: package.json sem dependencies e todo import
-//    de packages/core/src e packages/mock/src relativo ou "node:".
+//    de packages/core/src, packages/mock/src e packages/mcp/src relativo ou
+//    "node:". O mock não importa o SDK; o mcp só importa o próprio código e o
+//    do core (que vai embutido no pacote).
 // 2. Orçamento de tamanho: compila para uma pasta temporária e mede o caminho
 //    de emissão (gzip) e o JS de runtime.
 // 3. Privacidade: nenhum valor do .env.local (dados reais de prestador e
@@ -25,7 +27,7 @@ const bloqueia = (m: string) => {
 };
 
 // ---------- 1. zero dependências ----------
-const pacotes = ['core', 'mock'].map((p) => join(raiz, 'packages', p));
+const pacotes = ['core', 'mock', 'mcp'].map((p) => join(raiz, 'packages', p));
 for (const dir of pacotes) {
   const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as Record<string, unknown>;
   for (const campo of ['dependencies', 'peerDependencies', 'optionalDependencies', 'bundledDependencies']) {
@@ -48,9 +50,11 @@ for (const f of pacotes.flatMap((d) => arquivos(join(d, 'src'), (n) => n.endsWit
     if (!spec.startsWith('.') && !spec.startsWith('node:')) bloqueia(`${relative(raiz, f)} importa "${spec}" (só relativo ou node:)`);
     if (f.includes(`${join('packages', 'mock', 'src')}`) && !spec.startsWith('node:') && !join(f, '..', spec).includes(join('packages', 'mock', 'src')))
       bloqueia(`${relative(raiz, f)} importa "${spec}": o mock não depende do SDK (serve a qualquer cliente)`);
+    if (f.includes(join('packages', 'mcp', 'src')) && spec.startsWith('.') && ![join('packages', 'mcp', 'src'), join('packages', 'core', 'src')].some((d) => join(f, '..', spec).includes(d)))
+      bloqueia(`${relative(raiz, f)} importa "${spec}": o mcp só embute o próprio código e o do core`);
   }
 }
-if (!bloqueios.length) ok(`zero dependências em core e mock (${imports} imports, todos relativos ou node:)`);
+if (!bloqueios.length) ok(`zero dependências em core, mock e mcp (${imports} imports, todos relativos ou node:)`);
 
 // ---------- 2. tamanho ----------
 const ORCAMENTO_EMISSAO_GZ = 50 * 1024;

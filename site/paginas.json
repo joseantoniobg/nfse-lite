@@ -37,6 +37,10 @@
       "rota": "ferramentas/simulador",
       "menu": "Simulador da SEFIN"
     },
+    "packages/mcp/README.md": {
+      "rota": "ferramentas/mcp",
+      "menu": "Servidor MCP"
+    },
     "packages/bench/README.md": {
       "rota": "benchmark",
       "menu": "Benchmark"

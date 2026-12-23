@@ -9,6 +9,8 @@
     "test",
     "../mock/src",
     "../mock/test",
+    "../mcp/src",
+    "../mcp/test",
     "../bench/src",
     "../bench/test",
     "../../tools",

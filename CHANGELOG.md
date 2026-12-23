@@ -1,6 +1,15 @@
 # Changelog
 
-Mudanças relevantes para quem usa o `nfse-lite` e o `@nfse-lite/mock`. As versões seguem o [SemVer](https://semver.org/lang/pt-BR/). A partir da 1.0, mudança que quebra a API só sai em versão major.
+Mudanças relevantes para quem usa o `nfse-lite`, o `@nfse-lite/mock` e o `@nfse-lite/mcp`. As versões seguem o [SemVer](https://semver.org/lang/pt-BR/). A partir da 1.0, mudança que quebra a API só sai em versão major.
+
+## Ainda não publicado
+
+### @nfse-lite/mcp (novo)
+
+- **Servidor MCP da NFS-e Nacional**, para agentes de IA (Claude, Cursor, VS Code e qualquer cliente MCP), por stdio. Só leitura: não emite, não cancela e não substitui nota. Sem dependências: traz o `nfse-lite` embutido e não usa o SDK do MCP. Veja o [README](packages/mcp/README.md).
+- **Ferramentas locais**, sem certificado: `explicar_erro` (catálogo dos 616 códigos de rejeição), `exige_ibscbs` (obrigatoriedade do grupo IBS/CBS, com a norma), `montar_dps` (monta e confere a DPS 1.02 sem assinar nem enviar) e `situacao`.
+- **Consultas**, com o certificado A1: `consultar_nfse` (com a situação de cancelamento), `consultar_dps`, `listar_eventos_nfse`, `listar_documentos` (distribuição do ADN) e `parametros_municipais`. Toda NFS-e e todo evento chegam ao agente com a assinatura da SEFIN já conferida.
+- **Protocolo:** MCP `2026-07-28` (sem estado) e as versões anteriores com `initialize`, até a `2024-11-05`.
 
 ## 1.0.0 (22/12/2026)
 

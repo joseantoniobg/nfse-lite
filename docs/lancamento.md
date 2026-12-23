@@ -7,7 +7,7 @@ Passos para publicar uma versão. Os passos marcados com **(externo)** tornam al
 1. `pnpm verificar` verde. Inclui a conferência dos pacotes como o npm os entrega (`scripts/conferir-pacotes.ts`).
 2. CI verde na `main`.
 3. E2E local na produção restrita, com o ciclo completo: `node scripts/spike-emitir.ts --montar --enviar --ciclo --nacional --revogacao`, mais `--enviar --substituir`, `--enviar --alg sha1` e `node scripts/spike-adn.ts`. A saída vai mascarada.
-4. Versão igual nos dois `package.json` (`packages/core` e `packages/mock`) e entrada no `CHANGELOG.md`.
+4. Versão igual nos `package.json` de `packages/core`, `packages/mock` e `packages/mcp` (e em `packages/mcp/src/versao.ts`, que um teste compara) e entrada no `CHANGELOG.md`.
 5. Scan de privacidade do histórico inteiro, se entrou commit com dado sensível desde a última versão.
 
 ## Publicar
@@ -47,6 +47,15 @@ Passos para publicar uma versão. Os passos marcados com **(externo)** tornam al
 ### Publicação manual (como saiu a `1.0.0-rc.0`, em 22/12/2026)
 
 Sem o CI, em `packages/core` e depois em `packages/mock`, rode `npm publish --tag <tag>`. O `prepack` monta o pacote, e o `postpack` restaura a árvore. Para conta nova, o npm só oferece chave de segurança no 2FA (Touch ID, passkey ou chave física), e sem `--otp` o CLI abre a confirmação no navegador. Passe a `--tag` mesmo com o `publishConfig`: o npm 11 anunciou `latest` sem ela. Na primeira publicação, o registro apontou a `latest` para a rc nos dois pacotes.
+
+### `@nfse-lite/mcp`: primeira publicação (pendente)
+
+O servidor MCP (`packages/mcp`) passa pelo `pnpm verificar` e pela conferência dos pacotes, mas **ainda não está no workflow `Publicar`**: o *trusted publishing* só pode ser configurado para um pacote que já existe no npm. A ordem, toda com o OK do mantenedor:
+
+1. **(externo)** Primeira versão à mão, em `packages/mcp`: `npm publish --tag <tag>` (o `prepack` compila, embute o core e monta README e LICENSE). O pacote leva o core da árvore no momento do `npm pack`: publique a partir da tag da versão.
+2. **(externo)** `npm trust github @nfse-lite/mcp --repo joseantoniobg/nfse-lite --file publicar.yml --env npm --allow-stage-publish` e, na página do pacote, "Require two-factor authentication and disallow tokens".
+3. No `publicar.yml`, incluir `mcp` nos dois laços (`for p in core mock`) e `{ nome: '@nfse-lite/mcp', arquivo: nfse-lite-mcp }` na matriz. A partir daí ele sai junto com os outros.
+4. Conferir: `npx -y @nfse-lite/mcp --version` num diretório vazio, e `claude mcp add nfse -- npx -y @nfse-lite/mcp` seguido de `claude mcp list` (o servidor deve aparecer conectado).
 
 ## Depois
 
