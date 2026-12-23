@@ -55,7 +55,7 @@ export default defineConfig({
             { slug: 'referencia/leiaute' },
           ],
         },
-        { label: 'Ferramentas', items: [{ slug: 'ferramentas/simulador' }, { slug: 'benchmark' }] },
+        { label: 'Ferramentas', items: [{ slug: 'ferramentas/mcp' }, { slug: 'ferramentas/simulador' }, { slug: 'benchmark' }] },
         { label: 'Bastidores', items: [{ slug: 'bastidores' }] },
       ],
     }),

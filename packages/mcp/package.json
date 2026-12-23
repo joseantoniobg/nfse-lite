@@ -1,0 +1,50 @@
+{
+  "name": "@nfse-lite/mcp",
+  "version": "1.0.0",
+  "description": "Servidor MCP da NFS-e Nacional para agentes de IA: consulta notas e eventos, explica rejeições, confere a DPS e diz quando o IBS/CBS é obrigatório. Só leitura, sem dependências.",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "mcp-server",
+    "nfse",
+    "nfs-e",
+    "nfse-nacional",
+    "sefin",
+    "adn",
+    "reforma-tributaria",
+    "ibs",
+    "cbs",
+    "zero-dependencies"
+  ],
+  "homepage": "https://nfse.jabg.com.br/ferramentas/mcp/",
+  "bugs": {
+    "url": "https://github.com/joseantoniobg/nfse-lite/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joseantoniobg/nfse-lite.git",
+    "directory": "packages/mcp"
+  },
+  "author": "José Antônio Belquior Gomes <email@dojose.com.br> (https://www.jabg.com.br)",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "nfse-lite-mcp": "dist/mcp/src/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "node --test 'test/**/*.test.ts'",
+    "prepack": "rm -rf dist && tsc -p . && node ../../scripts/empacotar.ts .",
+    "postpack": "node ../../scripts/empacotar.ts . --restaurar"
+  },
+  "publishConfig": {
+    "access": "public",
+    "tag": "latest"
+  }
+}

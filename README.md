@@ -49,6 +49,7 @@ try {
 | `nfse-lite/erros` | Catálogo dos 616 códigos de erro, gerado das planilhas oficiais e do Swagger do ADN | [erros](docs/erros.md) |
 | `nfse-lite/regras` | Quando o grupo IBS/CBS é obrigatório: data, hipótese e norma (Atos Conjuntos RFB/CGIBS nº 4 e nº 7/2026), em dados versionados | [regras](docs/regras.md) |
 | `@nfse-lite/mock` | Simulador da SEFIN e do ADN com mTLS, para testes e benchmark, em código, CLI ou Docker | [mock](packages/mock/README.md) |
+| `@nfse-lite/mcp` | Servidor MCP para agentes de IA (Claude, Cursor, VS Code): consulta notas e eventos, explica rejeições, confere a DPS e diz quando o IBS/CBS é obrigatório. Só leitura | [mcp](packages/mcp/README.md) |
 
 ## Por que mais um SDK?
 
