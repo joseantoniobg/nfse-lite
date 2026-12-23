@@ -9,39 +9,99 @@ Servidor [MCP](https://modelcontextprotocol.io) da **NFS-e Nacional** para agent
 
 ## Instalação
 
-O cliente MCP inicia o servidor por `npx`. Sem certificado, já respondem as ferramentas locais:
+Com Node.js 22 ou mais recente, comece **sem certificado**. O cliente inicia o servidor por `npx`, e as ferramentas locais já ficam disponíveis.
+
+### Claude Code
 
 ```bash
 claude mcp add nfse -- npx -y @nfse-lite/mcp
 ```
 
-Com o certificado A1, para as consultas:
+### GitHub Copilot no VS Code: `.mcp.json` na raiz
 
-```bash
-claude mcp add nfse \
-  --env NFSE_CERT_ARQUIVO=/caminho/para/certificado.pfx \
-  --env NFSE_CERT_SENHA='senha-do-certificado' \
-  -- npx -y @nfse-lite/mcp
+Para uma configuração nova, use o formato portátil do [GitHub Copilot](https://code.visualstudio.com/docs/agents/reference/mcp-configuration#_portable-configuration). Salve o exemplo como `.mcp.json` na raiz do workspace. Para configuração pessoal, o Copilot usa `~/.copilot/mcp-config.json` (ou `$COPILOT_HOME/mcp-config.json`).
+
+```json
+{
+  "mcpServers": {
+    "nfse": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@nfse-lite/mcp"]
+    }
+  }
+}
 ```
 
-Nos clientes configurados por JSON (Claude Desktop, Cursor, VS Code):
+### VS Code: `.vscode/mcp.json` (formato legado)
+
+O [formato gerenciado pelo editor](https://code.visualstudio.com/docs/agents/reference/mcp-configuration#_editor-managed-configuration-for-local-harness-compatibility) usa `servers`, não `mcpServers`. Use este exemplo se o projeto já utiliza `.vscode/mcp.json`; não cadastre o mesmo servidor nos dois arquivos.
+
+```json
+{
+  "servers": {
+    "nfse": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@nfse-lite/mcp"]
+    }
+  }
+}
+```
+
+### Claude Desktop e Cursor
+
+Use `mcpServers` nos dois clientes, mas em arquivos diferentes:
+
+- **Claude Desktop:** abra **Settings → Developer → Edit Config** para editar `claude_desktop_config.json`.
+- **Cursor:** use `.cursor/mcp.json` na raiz do projeto ou `~/.cursor/mcp.json` para todos os projetos.
 
 ```json
 {
   "mcpServers": {
     "nfse": {
       "command": "npx",
-      "args": ["-y", "@nfse-lite/mcp"],
-      "env": {
-        "NFSE_CERT_ARQUIVO": "/caminho/para/certificado.pfx",
-        "NFSE_CERT_SENHA": "senha-do-certificado"
-      }
+      "args": ["-y", "@nfse-lite/mcp"]
     }
   }
 }
 ```
 
-Depois é só perguntar: "o que é o erro E0855?", "essa nota de locação em janeiro de 2027 precisa de IBS/CBS?", "a nota de chave 3550… foi cancelada?", "quais notas recebi desde ontem?".
+### Primeiro teste
+
+Pergunte **"O que significa o erro E0855 na NFS-e Nacional?"** e confira se o cliente chama `explicar_erro`. Esse teste não precisa de certificado nem de dados de uma nota.
+
+### Consultas com certificado A1
+
+Disponibilize `NFSE_CERT_ARQUIVO` e `NFSE_CERT_SENHA` no ambiente que executa o cliente ou servidor MCP (no host remoto ou contêiner, se for o caso). Para o Copilot no VS Code, acrescente a propriedade `env` abaixo à entrada `nfse` no arquivo portátil; as referências são resolvidas quando o servidor inicia:
+
+```json
+{
+  "env": {
+    "NFSE_CERT_ARQUIVO": "${NFSE_CERT_ARQUIVO}",
+    "NFSE_CERT_SENHA": "${NFSE_CERT_SENHA}"
+  }
+}
+```
+
+Em `.vscode/mcp.json`, use `${env:NFSE_CERT_ARQUIVO}` e `${env:NFSE_CERT_SENHA}` nos mesmos campos.
+
+O Claude Code lê o mesmo `.mcp.json` da raiz do projeto e resolve as mesmas referências `${NOME}`. Com o `claude mcp add` acima, inicie o `claude` num terminal em que as duas variáveis já estejam exportadas: o servidor as recebe do ambiente, e a senha não passa pela linha de comando.
+
+No Claude Desktop, os valores vão escritos no bloco `env` da entrada `nfse`, no `claude_desktop_config.json`:
+
+```json
+{
+  "env": {
+    "NFSE_CERT_ARQUIVO": "/caminho/para/certificado.pfx",
+    "NFSE_CERT_SENHA": "senha-do-certificado"
+  }
+}
+```
+
+Esse arquivo fica na sua pasta de usuário, fora de qualquer repositório, e guarda a senha em texto puro: proteja-o como protege o `.pfx`. Nos outros clientes, use a referência de ambiente ou o mecanismo de segredos do próprio cliente, e não copie a sintaxe de um cliente para o arquivo de outro.
+
+Com o certificado, dá para perguntar: "a nota de chave 3550… foi cancelada?", "quais notas recebi desde ontem?", "essa DPS já virou nota?".
 
 ## Ferramentas
 
@@ -63,7 +123,7 @@ O XML das notas volta sem os blocos `Signature` (certificado e assinatura em bas
 
 ## Configuração
 
-Tudo por variável de ambiente, definida na configuração do cliente MCP. Nenhuma ferramenta recebe caminho de arquivo, senha ou endereço: o agente não escolhe o certificado nem o servidor consultado.
+O processo do servidor lê as variáveis de ambiente abaixo. Nenhuma ferramenta recebe caminho de arquivo, senha ou endereço: o agente não escolhe o certificado nem o servidor consultado.
 
 | Variável | Valor |
 |---|---|
@@ -82,7 +142,7 @@ Com o simulador rodando (`npx @nfse-lite/mock`), aponte o servidor para ele com 
 ## Segurança e privacidade
 
 - **O agente não vê o certificado nem a senha.** Eles ficam no processo do servidor, na sua máquina. A senha nunca vai para o log nem para as respostas.
-- **A senha fica na configuração do cliente MCP**, em texto puro, como qualquer variável de ambiente de servidor MCP. Proteja esse arquivo como protege o `.pfx`.
+- **A senha nunca vai para um arquivo do repositório.** No `.mcp.json` e no `.vscode/mcp.json`, use a referência de ambiente. Onde o cliente só aceita o valor escrito (o `claude_desktop_config.json`, por exemplo), ele fica em texto puro num arquivo do usuário: proteja esse arquivo como protege o `.pfx`.
 - **O que as consultas devolvem vai para o modelo.** O XML de uma NFS-e traz nome, CNPJ ou CPF, endereço e valores do prestador e do tomador. Ao usar as ferramentas de consulta, esses dados seguem para o provedor do modelo de IA do seu cliente. Avalie isso frente à LGPD e ao contrato com esse provedor.
 - **Texto de terceiros é dado, não instrução.** A descrição do serviço e as informações complementares de uma nota recebida são escritas por quem emitiu. O servidor avisa o agente para tratá-las como dado, mas a defesa final é do cliente MCP: mantenha a confirmação humana ligada para ferramentas de outros servidores que escrevem ou enviam.
 - **Limite de consultas:** 120 requisições por minuto à SEFIN e ao ADN, somadas todas as ferramentas, para um agente em laço não abusar do certificado do contribuinte. `consultar_nfse` conta 5 (a nota e os quatro tipos de evento de cancelamento) e `consultar_dps` conta 2 (a DPS e a NFS-e que confirma o vínculo).
