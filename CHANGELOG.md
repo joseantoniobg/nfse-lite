@@ -2,9 +2,9 @@
 
 Mudanças relevantes para quem usa o `nfse-lite`, o `@nfse-lite/mock` e o `@nfse-lite/mcp`. As versões seguem o [SemVer](https://semver.org/lang/pt-BR/). A partir da 1.0, mudança que quebra a API só sai em versão major.
 
-## Ainda não publicado
+## @nfse-lite/mcp 1.0.0 (23/12/2026)
 
-### @nfse-lite/mcp (novo)
+Primeira versão do [`@nfse-lite/mcp`](https://www.npmjs.com/package/@nfse-lite/mcp), na tag `latest`. Traz embutido o `nfse-lite` 1.0.0. O `nfse-lite` e o `@nfse-lite/mock` não mudaram.
 
 - **Servidor MCP da NFS-e Nacional**, para agentes de IA (Claude, Cursor, VS Code e qualquer cliente MCP), por stdio. Só leitura: não emite, não cancela e não substitui nota. Sem dependências: traz o `nfse-lite` embutido e não usa o SDK do MCP. Veja o [README](packages/mcp/README.md).
 - **Ferramentas locais**, sem certificado: `explicar_erro` (catálogo dos 616 códigos de rejeição), `exige_ibscbs` (obrigatoriedade do grupo IBS/CBS, com a norma), `montar_dps` (monta e confere a DPS 1.02 sem assinar nem enviar) e `situacao`.
